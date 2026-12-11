@@ -6,8 +6,12 @@ name: tests
 # way a user does and start its commands.
 on:
   push:
-    branches: [main]
+    # Feature branches too, so a branch is checked before it is proposed for
+    # main, not only after a pull request is opened.
+    branches: [main, "feature/**"]
   pull_request:
+  # Start a run by hand from the Actions tab (Run workflow), on any branch.
+  workflow_dispatch:
 
 jobs:
   test:
