@@ -26,7 +26,7 @@ jobs:
       - run: python -m pytest tests/ -q
       - name: Install like a user and start the commands
         run: |
-          pip install .
+          pip install ".[gui]"
           slr-ui --help
           slr --help
           python -c "import slr_desktop.app, srp; print(srp.__version__)"

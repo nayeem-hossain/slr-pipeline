@@ -316,11 +316,24 @@ class Provenance:
                     line += (f" (this review was also worked on under {', '.join(earlier)} -- "
                               f"see the search & processing log for exactly when)")
                 lines.append(line)
-                # The version above is slr-pipeline-ui's. Name the upstream release
-                # it is built on too, so a methods section can cite both.
-                based_on = version_events[-1].get("based_on")
-                if based_on:
-                    lines.append(f"- **Tool:** slr-pipeline-ui, built on {based_on}")
+                # Which interface the review was worked in: the terminal app and
+                # the desktop app run the same pipeline, and a review can move
+                # between them. Events written before 1.4.0 carry no interface.
+                interface_names = {"terminal": "terminal app", "desktop": "desktop app"}
+                interfaces = []
+                for e in version_events:
+                    name = interface_names.get(e.get("interface"))
+                    if name and name not in interfaces:
+                        interfaces.append(name)
+                tool = "- **Tool:** slr-pipeline"
+                if interfaces:
+                    current = interface_names.get(version_events[-1].get("interface")) or interfaces[-1]
+                    tool += f" ({current}"
+                    others = [n for n in interfaces if n != current]
+                    if others:
+                        tool += f"; also worked on in the {', '.join(others)}"
+                    tool += ")"
+                lines.append(tool)
             if config.get("registration_id"):
                 lines.append(f"- **Protocol registration:** {config['registration_id']}")
             else:

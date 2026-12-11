@@ -1,7 +1,7 @@
 """
 app.py -- starts the desktop app.
 
-    slr-desktop            (after `pip install slr-pipeline-ui`)
+    slr-desktop            (after `pip install "slr-pipeline[gui]"`)
     python -m slr_desktop  (from a source checkout, with src/ on the path)
 
 The window is a native OS window (pywebview: Edge WebView2 on Windows, WebKit
@@ -86,8 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import webview
     except ImportError:
-        print("The desktop window needs pywebview (pip install pywebview). "
-              "Or run: slr-desktop --browser", file=sys.stderr)
+        print('The desktop window needs pywebview. Install it with:\n'
+              '    pip install "slr-pipeline[gui]"\n'
+              'Or show the same app in your browser, with nothing more to install:\n'
+              '    slr-ui --browser', file=sys.stderr)
         return 1
 
     from slr_desktop.api import Api

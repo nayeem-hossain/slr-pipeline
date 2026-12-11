@@ -34,7 +34,6 @@ import pandas as pd
 
 import slr as tui  # the original terminal app: its pure helpers are reused as-is
 from rich.console import Console
-from srp import UPSTREAM_VERSION
 from srp import __version__ as VERSION
 from srp import export as srp_export
 from srp import llm_assist
@@ -54,8 +53,7 @@ from slr_desktop import importer
 from slr_desktop.jobs import JobContext, JobManager
 
 APP_NAME = "SLR Pipeline UI"
-DEVELOPER = "Md Faizun Nur Islam"
-UPSTREAM = "slr-pipeline"
+DEVELOPER = "Md Nayeem Hossain, Md Faizun Nur Islam"
 
 BATCH_SIZE = tui._BATCH_SIZE
 EXCLUDE_SAMPLE_SIZE = tui._EXCLUDE_SAMPLE_SIZE
@@ -255,15 +253,13 @@ class ReviewService:
         prov = Provenance(state.run_dir / "provenance.jsonl")
         if run_id not in self._opened:
             self._opened.add(run_id)
-            prov.log("tool_version", version=VERSION, interface="desktop",
-                     based_on=f"slr-pipeline {UPSTREAM_VERSION}")
+            prov.log("tool_version", version=VERSION, interface="desktop")
         return state, cfg, prov
 
     # --- app-level info ----------------------------------------------------
     def app_info(self) -> dict:
         return {
-            "app": APP_NAME, "version": VERSION, "developer": DEVELOPER, "upstream": UPSTREAM,
-            "upstream_version": UPSTREAM_VERSION,
+            "app": APP_NAME, "version": VERSION, "developer": DEVELOPER,
             "workspace": str(self.workspace), "runs_dir": str(self.runs_dir),
             "env_path": str(self.env_path), "python": sys.version.split()[0],
         }
@@ -405,8 +401,7 @@ class ReviewService:
         prov = Provenance(state.run_dir / "provenance.jsonl")
         prov.log("review_created", run_id=run_id, topic=cfg.topic, keywords=cfg.display_keywords())
         self._opened.add(run_id)
-        prov.log("tool_version", version=VERSION, interface="desktop",
-                     based_on=f"slr-pipeline {UPSTREAM_VERSION}")
+        prov.log("tool_version", version=VERSION, interface="desktop")
         return {"run_id": run_id, "query": cfg.search_query()}
 
     def start_example(self):

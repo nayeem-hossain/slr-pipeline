@@ -299,7 +299,7 @@ S.views.keys = async (el) => {
 };
 
 /* ---- settings & about ---- */
-const REPO_URL = "https://github.com/faizunnur/SLR_Pipeline_UI";
+const REPO_URL = "https://github.com/nayeem-hossain/slr-pipeline";
 const SHARE_TEXT = "SLR Pipeline UI: a free desktop app for systematic literature reviews. Search, screening, PRISMA 2020 flow and an audit trail in one window.";
 const SHARE_TARGETS = [
   ["LinkedIn", "https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(REPO_URL)],
@@ -327,14 +327,14 @@ S.views.about = async (el) => {
         S.info.theme = t; applyTheme(t); await tryCall("set_theme", t); render(); })),
     h("div.card.stack", h("h2", "About"),
       h("dl.kv", h("dt", "App"), h("dd", info.app + " " + info.version),
-        h("dt", "Developer"), h("dd", info.developer || "Md Faizun Nur Islam"),
+        h("dt", "Developers"), h("dd", info.developer),
         h("dt", "Python"), h("dd", info.python),
         h("dt", "GitHub repo"), h("dd", h("a", { onclick: () => tryCall("open_url", REPO_URL) }, REPO_URL.replace("https://", ""))),
-        h("dt", "License"), h("dd", "MIT (code), CC BY 4.0 (documentation). The original pipeline's copyright notice is kept.")),
+        h("dt", "License"), h("dd", "MIT (code), CC BY 4.0 (documentation).")),
       h("div.row", h("button.btn.sm", { onclick: async () => {
         upd.textContent = "Checking…";
         const r = await tryCall("check_update");
-        upd.textContent = !r ? "" : r.outcome === "outdated" ? "Version " + r.latest + " is available. Close this app first, then run: pip install -U slr-pipeline-ui"
+        upd.textContent = !r ? "" : r.outcome === "outdated" ? "Version " + r.latest + " is available. Close this app first, then run: pip install -U \"slr-pipeline[gui]\""
           : r.outcome === "up_to_date" ? "You are up to date." : r.outcome === "dev_build" ? "Running from source; version check does not apply."
           : "Could not check right now (offline or GitHub unreachable).";
       } }, "Check for updates"), upd)),

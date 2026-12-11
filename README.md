@@ -1,18 +1,342 @@
-# SLR Pipeline UI
+# slr-pipeline
 
-A desktop app for running a systematic literature review (SLR) end to end:
-protocol, multi-source search, deduplication, title/abstract screening,
-full-text assessment, data extraction, quality appraisal, PRISMA 2020 figures
-and an audit trail, in one window.
+A guided, auditable pipeline for running a systematic literature review (SLR)
+end to end: protocol scoping, multi-source search, deduplication, screening,
+open-access PDF retrieval, data extraction, quality appraisal, and reporting
+against PRISMA 2020 and the Kitchenham & Charters guidelines. The mechanical
+parts of the method are implemented as small, deterministic Python scripts;
+the judgement calls stay with the reviewer.
 
-SLR Pipeline UI is designed and developed by **Md Faizun Nur Islam**. It builds
-on the open-source slr-pipeline project (see [Credits](#credits)) and adds a
-complete desktop app around its review engine. A review folder made in the
-desktop app also opens in the guided terminal app, and the other way round.
+The pipeline has two interfaces: a guided **terminal app** (`slr`) and a
+**desktop app** (`slr-ui`). Both run the same stage scripts, write the same
+files and keep the same audit trail, so a review started in one can be
+continued in the other.
 
-![Review overview: next step, search phases and the PRISMA flow so far](https://raw.githubusercontent.com/faizunnur/SLR_Pipeline_UI/main/docs/img/overview.png)
+The worked example used throughout the documentation is **machine-learning /
+AI-based intrusion detection systems (ML-IDS)**. Swap the search terms, the
+PICOC table, and the inclusion/exclusion criteria for your own topic; the
+pipeline and the method do not change.
 
-## What the desktop app adds
+## What makes it different
+
+- **Citation verification is a pipeline stage.** Every reference's DOI is
+  resolved against Crossref and its title matched against the record Crossref
+  holds, so fabricated or mis-attributed references are caught by the tool
+  rather than by a reader of the finished review.
+- **The audit trail is a file you own.** Searches, deduplication decisions,
+  screening decisions and their reasons, and verification outcomes are written
+  to an append-only provenance log that belongs to the project. The PRISMA
+  counts and the first draft of the methods paragraph are generated from that
+  record, not reconstructed from memory.
+- **Local-first.** The pipeline runs entirely on your own machine. Its only
+  network traffic is to the scholarly APIs it searches and to Crossref. Where
+  AI assistance is used, it is a manual-paste step into a chatbot you choose,
+  and every suggestion passes a human review gate before it becomes a
+  decision, so the assistance can be disclosed accurately.
+
+## Two interfaces, one pipeline
+
+| | Terminal app | Desktop app |
+|---|---|---|
+| Start it with | `slr` | `slr-ui` (or the desktop shortcut) |
+| Install | `pip install slr-pipeline` | `pip install "slr-pipeline[gui]"` |
+| What it is | A guided wizard and menus in your terminal | One window with a page for each stage |
+| Good for | Servers, remote sessions, keyboard-only work | Reading and screening abstracts, seeing the PRISMA flow as it grows |
+
+Every stage is also a standalone script under `src/scripts/`, for running a
+single stage by hand or wiring the pipeline into your own automation.
+
+![The desktop app: review overview with the next step, search phases and the PRISMA flow so far](https://raw.githubusercontent.com/nayeem-hossain/slr-pipeline/main/docs/img/overview.png)
+
+## Documentation
+
+- [The 7-stage method](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/methodology.md) - the methodology the pipeline
+  implements, stage by stage, with the integrity and end-to-end checklists.
+- [Script reference](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/script-reference.md) - every stage script and the
+  `src/srp/` library, command by command.
+- [AI-assist screening](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/ai-assist.md) - where AI fits in the pipeline,
+  the prompt packs it uses, and the guardrails around it.
+- [The desktop app](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/desktop-app.md) - each screen, the keyboard shortcuts,
+  where your data lives, and how the app is put together.
+
+## Installing
+
+You need Python 3.10 or newer ([python.org](https://www.python.org/downloads/);
+on Windows tick "Add python.exe to PATH" in the installer). The package is
+published on PyPI, so no `git clone` is needed. Choose what you want to run:
+
+**The terminal app** (the base install: the pipeline, the guided terminal app
+and the stage scripts):
+
+```bash
+pip install slr-pipeline
+slr
+```
+
+**The desktop app** (the same, plus the desktop window):
+
+```bash
+pip install "slr-pipeline[gui]"
+slr-ui
+```
+
+The `[gui]` extra adds one library, [pywebview](https://pywebview.flowrl.com/),
+which opens the window. It is kept out of the base install so that a terminal
+or server install stays light. Keep the quotes around `"slr-pipeline[gui]"`:
+some shells read square brackets as a pattern.
+
+Three commands are installed:
+
+| Command | What it starts |
+|---|---|
+| `slr` | The guided terminal app. |
+| `slr-ui` | The desktop app, from a terminal. Use this one for `--help`. |
+| `slr-desktop` | The desktop app with no console window, for a shortcut or the Start menu. |
+
+`slr-ui` and `slr-desktop` are present after the base install too. Without the
+`[gui]` extra, `slr-ui` tells you the one command that adds the window, and
+`slr-ui --browser` shows the same app in your default browser with nothing more
+to install.
+
+**Recommended: `pipx`.** It gives the tool its own private environment, so it
+cannot clash with packages (or Python versions) your other work needs, and
+nothing you install later can break it.
+
+```bash
+pipx install slr-pipeline             # terminal app
+pipx install "slr-pipeline[gui]"      # terminal app + desktop app
+```
+
+`pipx` is a separate tool, not something Python/pip ships with -- if
+`pipx install ...` prints "not recognized as an internal or external
+command" (Windows) or "command not found" (macOS/Linux), that's this, not a
+problem with this project. Install it once, then **close and reopen your
+terminal** (this step edits your PATH, which an already-open terminal won't
+pick up):
+
+```bash
+# Windows
+python -m pip install --user pipx
+python -m pipx ensurepath        # then close and reopen the terminal
+
+# macOS (with Homebrew)
+brew install pipx
+pipx ensurepath                  # then close and reopen the terminal
+```
+
+To run the latest code straight from GitHub instead:
+`pipx install git+https://github.com/nayeem-hossain/slr-pipeline.git` (terminal app), or
+`pipx install "slr-pipeline[gui] @ git+https://github.com/nayeem-hossain/slr-pipeline.git"` (with the desktop app).
+
+This installs the exact same code as a git clone -- `src/scripts/*.py` ship
+alongside `src/slr.py` and remain individually readable and directly runnable
+from the installed copy. Installing via pip or pipx is a convenience for
+finding and updating the tool, not a reason to trust it any less than reading
+the source directly.
+
+**Notes for the desktop app**
+
+- The window uses the web view your system already has: Edge WebView2 on
+  Windows 10/11, WebKit on macOS. On Linux install GTK or Qt bindings for
+  [pywebview](https://pywebview.flowrl.com/guide/installation.html), or skip the
+  window and run `slr-ui --browser`. Browser mode listens on `127.0.0.1` only
+  and needs the one-time token in the address it opens.
+- The first time the app opens it offers to **add a desktop shortcut**; after
+  that you start it with a double-click and never need the terminal again
+  (`slr-ui --shortcut` does the same from the command line).
+- On macOS the Python that comes with the system is too old; install a current
+  one from [python.org](https://www.python.org/downloads/macos/) or with
+  `brew install python`, and type `pip3` where this page says `pip`. The desktop
+  shortcut on a Mac is an app in your Applications folder and on the Desktop.
+- Several Python versions on one computer are fine: the app lives in the one it
+  was installed with and always runs with that one, including its shortcut.
+- If you installed the desktop app earlier under its former name,
+  `slr-pipeline-ui`, uninstall that first (`pip uninstall slr-pipeline-ui`):
+  both provide the same commands. Your reviews, API keys and settings are kept.
+
+**From a source checkout**, without installing:
+
+```bash
+git clone https://github.com/nayeem-hossain/slr-pipeline.git
+cd slr-pipeline
+pip install -r requirements.txt     # includes pywebview for the desktop window
+python src/slr.py                   # the terminal app
+python -m slr_desktop               # the desktop app: run from the src/ folder, or with PYTHONPATH=src
+```
+
+For a review you intend to publish, install the pinned versions in
+`requirements.lock` and cite them in your methods section.
+
+## Keeping up to date
+
+Both interfaces check GitHub's latest release and tell you when a newer version
+exists: the terminal app once at startup (a single non-blocking network call,
+silent if you're offline) and on demand from its consolidation menu's **"Check
+for updates"** action; the desktop app from the *Check for updates* button
+under *Settings & about*. Neither ever updates itself or blocks you from
+continuing on an old version: forcing an update mid-review risks changing
+dedup or counting behavior partway through a review's own corpus, which is
+worse than staying on the version you started with. The version used, and the
+interface, are recorded in every review's provenance.
+
+Update when you choose to. Close the desktop app first (Windows will not
+replace a program that is running), then:
+
+```bash
+pip install --upgrade slr-pipeline            # or: pip install --upgrade "slr-pipeline[gui]"
+pipx upgrade slr-pipeline                     # if you installed with pipx
+```
+
+Your reviews and API keys are not touched by an update.
+
+If you installed with pipx from GitHub rather than from PyPI, add `--force`:
+`pipx upgrade --force slr-pipeline`. Every upgrade of a git install rebuilds
+the wheel from source, the launcher pip generates for `slr.exe` comes out
+byte-different almost every time, and pipx's own safety check then refuses to
+overwrite a launcher it does not recognize. Without `--force` you can see the
+package itself upgrade correctly (`pipx list` shows the new version) while
+`slr` on your PATH keeps running the old one, with a warning like:
+
+```
+File exists at C:\Users\<you>\.local\bin\slr.exe and does not match
+...\pipx\venvs\slr-pipeline\Scripts\slr.exe. Not modifying.
+```
+
+If you already hit this warning, re-run with `--force` or run
+`pipx reinstall slr-pipeline` once to get back in sync.
+
+## The terminal app
+
+There are two ways to run the pipeline from a terminal.
+
+**a) Guided: `python src/slr.py`** (or just `slr` if pip/pipx-installed)
+
+An interactive terminal (needs `questionary` + `rich`; both come with the
+install) that walks you through a setup wizard
+-- topic, keywords, eligibility criteria, year range, contact email, optional
+API keys, which sources to search, how many search phases, which web chatbot
+you'll paste screening prompts into, your reviewer name -- then runs each phase
+for you: search -> dedup -> prescreen skeleton -> manual-paste AI-assist
+screening -> human review gate -> query expansion into the next phase.
+Once every phase is done it opens a consolidation menu: merge TA-included
+studies across phases, run **citation snowballing** (backward + forward,
+Wohlin 2014) and merge its results in, download PDFs, **full-text screening**,
+verify citations, build the extraction sheet, generate figures, export
+references, export full-text exclusions with reasons, compute **inter-rater
+agreement**, draft the search-methods paragraph, write a review
+self-appraisal checklist, and write the provenance report.
+
+> **Terminology:** the between-phase step is **query expansion** -- it suggests
+> extra keywords drawn from the terms frequent in your included titles. It is not
+> citation snowballing (Wohlin 2014), which walks the reference/citation graph.
+> The two are not interchangeable: snowballing exists to escape your search
+> string's keyword bias, whereas expanding the query with words you already found
+> narrows toward that same vocabulary. If your protocol promises snowballing, use
+> the consolidation menu's **Citation snowballing** action (or `src/scripts/snowball.py`
+> directly in the manual path) and record it as a separate identification method.
+
+It is **resumable**: re-run `python src/slr.py`, choose "Resume an existing
+review," and it fast-forwards past every already-completed stage using saved
+checkpoints. Every review lives under its own `runs/<run-id>/` workspace
+(gitignored -- see the [script reference](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/script-reference.md)).
+
+A pipeline CSV that exists but can't actually be parsed (truncated mid-write,
+saved with the wrong encoding) is never treated as if it were simply missing
+or empty -- it stops the wizard with a clear message naming the file, instead
+of silently reporting "0 records" for a stage that actually failed to read
+its input. Fix or remove the named file, then resume the run.
+
+```bash
+python src/slr.py
+```
+
+**b) Manual (advanced / transparent): run the stage scripts yourself**
+
+Every stage `slr.py` runs under the hood is also a standalone script under
+`src/scripts/`, invocable directly. This is the same pipeline with nothing
+hidden -- useful if you want to inspect or hand-edit intermediate CSVs
+between stages, run a single stage in isolation, or wire the pipeline into
+your own automation. The [script reference](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/script-reference.md)
+has the full command sequence.
+
+```bash
+git clone <this-repo-url>
+cd slr-pipeline
+
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.lock     # exact pins; requirements.txt = minimums
+
+cp .env.example .env                 # fill in a real MAILTO; add any API keys here
+                                     # (loaded automatically; flags override it)
+
+python src/scripts/search.py \
+    --query '"intrusion detection" AND "machine learning"' \
+    --year-from 2020 --year-to 2026 \
+    --mailto you@example.com \
+    --max-per-source 40 \
+    --out output/candidates.csv
+
+python src/scripts/dedup.py  --in output/candidates.csv       --out output/candidates_dedup.csv
+python src/scripts/screen.py --in output/candidates_dedup.csv --out output/screening.csv
+
+# Manual-paste AI-assist screening (no API keys) -- see docs/ai-assist.md
+python src/scripts/assist.py build --in output/candidates_dedup.csv --stage ta \
+    --out prompt_ta.txt --topic "ML-IDS systematic review"
+# paste prompt_ta.txt into any free web chatbot; save the reply to reply.txt
+python src/scripts/assist.py parse --response reply.txt --into output/screening.csv --stage ta
+
+python src/scripts/download.py --in output/candidates_dedup.csv --mailto you@example.com --outdir pdfs
+python src/scripts/verify_citations.py --csv output/candidates_dedup.csv --limit 10
+
+# Once a human has filled in ta_decision/ft_decision in screening.csv:
+python src/scripts/extract.py --in output/screening.csv --out output/extraction.csv
+
+# Once a human has filled in venue_tier/R/A/T/C/quality_tier in extraction.csv:
+python src/scripts/figures.py --quality output/extraction.csv --outdir figures
+
+# Export the included set for your reference manager:
+python src/scripts/export.py --in output/extraction.csv --out-bib references.bib \
+    --out-ris references.ris --included-only
+```
+
+A real run of either path writes `output/` and `pdfs/` (manual path) or
+`runs/<run-id>/` (guided path) into your working directory -- both are
+gitignored. This repository ships with a **committed demonstration run**
+instead, under `examples/`: `examples/demo_output/` holds the real CSVs
+produced by an actual ML-IDS search (candidates, dedup, screening, download
+log, citation verification). The open-access PDFs that `src/scripts/download.py`
+fetched for that same run are not tracked in git (12 PDFs, ~50 MB of
+example data that every `pipx`/`pip install git+...` would otherwise
+re-download for no reason) and are not distributed with the releases;
+the CSVs in `examples/demo_output/` are the demonstration record. `examples/` additionally keeps a small curated
+sample of each output -- including a fully-decided screening sheet, a
+filled-in extraction/quality-scoring sheet, and the figures `src/scripts/figures.py`
+renders from them (`examples/figures/`) -- so you can see the CSV and figure
+shapes at a glance; see `examples/README.md` for the exact commands used and
+one real API gotcha hit along the way.
+
+### What you change vs. what you don't
+
+Every script under `src/scripts/` follows the same convention, stated right after
+its module docstring: the **command-line flags are what you're meant to
+change** day to day (search terms, thresholds, paths, `--mailto`) -- run
+`python src/scripts/<script>.py --help` to see them. The code *below* that point
+is marked in two ways: `# --- API internals ---` over anything that builds a
+request URL or parses a response from an external API (breaks only if that
+API's contract changes), and `# --- core logic ---` over the dedup match
+loop, the PRISMA count derivation, and the plotting geometry (safe to leave
+alone unless you're deliberately extending the tool). You should not need to
+edit anything below either marker for a normal review. `slr.py` and the
+`src/srp/` library follow the same two markers for the same reason -- the wizard
+prompts and consolidation menu are what you interact with; the phase
+orchestration and query-expansion logic underneath are marked `# --- core logic ---`
+and don't need touching for a normal review either.
+
+## The desktop app
+
+One window for the whole review, on top of the same pipeline. The full guide is
+[docs/desktop-app.md](https://github.com/nayeem-hossain/slr-pipeline/blob/main/docs/desktop-app.md).
 
 - **One window for the whole review.** A list of your reviews with progress, an
   overview that always shows the next step, and one page per stage: search,
@@ -51,128 +375,14 @@ desktop app also opens in the guided terminal app, and the other way round.
 
 | Screening | Review gate |
 |---|---|
-| ![Screening one record with its abstract](https://raw.githubusercontent.com/faizunnur/SLR_Pipeline_UI/main/docs/img/screening.png) | ![Review gate with includes and excludes](https://raw.githubusercontent.com/faizunnur/SLR_Pipeline_UI/main/docs/img/gate.png) |
+| ![Screening one record with its abstract](https://raw.githubusercontent.com/nayeem-hossain/slr-pipeline/main/docs/img/screening.png) | ![Review gate with includes and excludes](https://raw.githubusercontent.com/nayeem-hossain/slr-pipeline/main/docs/img/gate.png) |
 | **AI assist** | **Outputs** |
-| ![Copy the prompt, paste the reply](https://raw.githubusercontent.com/faizunnur/SLR_Pipeline_UI/main/docs/img/assist.png) | ![Evidence checks, figures, exports and reports](https://raw.githubusercontent.com/faizunnur/SLR_Pipeline_UI/main/docs/img/outputs.png) |
+| ![Copy the prompt, paste the reply](https://raw.githubusercontent.com/nayeem-hossain/slr-pipeline/main/docs/img/assist.png) | ![Evidence checks, figures, exports and reports](https://raw.githubusercontent.com/nayeem-hossain/slr-pipeline/main/docs/img/outputs.png) |
 
-## What the pipeline underneath does (unchanged from slr-pipeline)
-
-- **Citation verification is a pipeline stage.** Every reference's DOI is
-  resolved against Crossref and its title matched against the record Crossref
-  holds, so fabricated or mis-attributed references are caught by the tool
-  rather than by a reader of the finished review.
-- **The audit trail is a file you own.** Searches, deduplication decisions,
-  screening decisions and their reasons, and verification outcomes are written
-  to an append-only provenance log that belongs to the project. The PRISMA
-  counts and the first draft of the methods paragraph are generated from that
-  record, not reconstructed from memory.
-- **Local-first.** Everything runs on your own machine. The only network
-  traffic is to the scholarly APIs it searches and to Crossref. Where AI
-  assistance is used, it is a manual-paste step into a chatbot you choose, and
-  every suggestion passes a human review gate before it becomes a decision, so
-  the assistance can be disclosed accurately.
-
-The worked example used throughout the documentation is **machine-learning /
-AI-based intrusion detection systems (ML-IDS)**. Swap the search terms and the
-inclusion/exclusion criteria for your own topic; the method does not change.
-
-## Documentation
-
-- [The desktop app](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/docs/desktop-app.md) - each screen, the keyboard shortcuts,
-  where your data lives, and how the app is put together.
-- [The 7-stage method](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/docs/methodology.md) - the methodology the pipeline
-  implements, stage by stage, with the integrity and end-to-end checklists.
-- [Script reference](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/docs/script-reference.md) - every stage script and the
-  `src/srp/` library, command by command.
-- [AI-assist screening](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/docs/ai-assist.md) - where AI fits in the pipeline,
-  the prompt packs it uses, and the guardrails around it.
-
-## Updating
-
-Close the app first (Windows will not replace a program that is running), then:
-
-```
-pip install --upgrade slr-pipeline-ui
-```
-
-With pipx: `pipx upgrade slr-pipeline-ui`. Your reviews and API keys are not
-touched by an update.
-
-## Installing
-
-You need Python 3.10 or newer ([python.org](https://www.python.org/downloads/);
-on Windows tick "Add python.exe to PATH" in the installer). Then, in a terminal:
-
-```bash
-pip install slr-pipeline-ui
-slr-ui
-```
-
-That is the whole installation. You do not need this GitHub repository, git, or
-any other download. The first time the app opens it offers to **add a desktop
-shortcut**; after that you start it with a double-click and never need the
-terminal again (`slr-ui --shortcut` does the same from the command line).
+### First review in five steps
 
 Not sure yet? On the first screen choose **Try the example review**: 21 bundled
 records, no account, no API key, nothing sent anywhere.
-
-**Recommended if you use Python for other things: `pipx`.** It gives the app
-its own private environment, so it cannot clash with packages (or Python
-versions) your other work needs, and nothing you install later can break it.
-
-```bash
-# Windows
-python -m pip install --user pipx
-python -m pipx ensurepath        # then close and reopen the terminal
-pipx install slr-pipeline-ui
-
-# macOS (with Homebrew)
-brew install pipx
-pipx ensurepath                  # then close and reopen the terminal
-pipx install slr-pipeline-ui
-```
-
-On macOS the Python that comes with the system is too old; install a current
-one from [python.org](https://www.python.org/downloads/macos/) or with
-`brew install python`, and type `pip3` where this page says `pip`. The desktop
-shortcut on a Mac is an app in your Applications folder and on the Desktop.
-
-Several Python versions on one computer are fine: the app lives in the one it
-was installed with and always runs with that one, including its shortcut. To run the latest code from GitHub instead:
-`pip install git+https://github.com/faizunnur/SLR_Pipeline_UI.git`.
-
-Three commands are installed:
-
-| Command | What it starts |
-|---|---|
-| `slr-ui` | The desktop app, from a terminal. Use this one for `--help`. |
-| `slr-desktop` | The same app with no console window, for a shortcut or the Start menu. |
-| `slr` | The original guided terminal app, unchanged. |
-
-The window uses the web view your system already has: Edge WebView2 on Windows
-10/11, WebKit on macOS. On Linux install GTK or Qt bindings for
-[pywebview](https://pywebview.flowrl.com/guide/installation.html), or skip the
-window and run `slr-ui --browser`, which shows the same app in your default
-browser. Browser mode listens on `127.0.0.1` only and needs the one-time token
-in the address it opens.
-
-Do not install this next to the original `slr-pipeline` in the same
-environment: both provide the `slr` command and the `srp` package. This
-distribution already contains the pipeline.
-
-From a source checkout, without installing:
-
-```bash
-git clone https://github.com/faizunnur/SLR_Pipeline_UI.git
-cd SLR_Pipeline_UI
-pip install -r requirements.txt
-python -m slr_desktop        # run from the src/ folder, or with PYTHONPATH=src
-```
-
-For a review you intend to publish, install the pinned versions in
-`requirements.lock` (plus `pywebview`) and cite them in your methods section.
-
-## First review in five steps
 
 1. **New review**: three short pages. Only the topic and a contact email are
    required; add one row of synonyms per idea in your question and your
@@ -193,110 +403,7 @@ Your reviews live in a workspace folder (by default `Documents/SLR Pipeline`):
 one folder per review under `runs/`, and your API keys in `.env`. Keys are
 never written into a review folder, so a review folder is safe to share.
 
-**Keeping up to date.** *Settings & about* has a *Check for updates* button. The
-app never updates itself: changing versions in the middle of a review can change
-deduplication or counting part-way through its corpus. Update when you choose
-to, with `pip install -U slr-pipeline-ui`. The version used (and the
-slr-pipeline release it is built on) is recorded in every review's provenance.
-
-## The terminal app and the stage scripts
-
-The desktop app is one of three ways to run the same pipeline. The other two
-come from slr-pipeline and work exactly as they do there.
-
-**a) Guided terminal app: `python src/slr.py`** (or just `slr` if pip/pipx-installed)
-
-An interactive terminal (needs `questionary` + `rich`, see [Running the
-pipeline](#running-the-pipeline) below) that walks you through a setup wizard
--- topic, keywords, eligibility criteria, year range, contact email, optional
-API keys, which sources to search, how many search phases, which web chatbot
-you'll paste screening prompts into, your reviewer name -- then runs each phase
-for you: search -> dedup -> prescreen skeleton -> manual-paste AI-assist
-screening -> human review gate -> query expansion into the next phase.
-Once every phase is done it opens a consolidation menu: merge TA-included
-studies across phases, run **citation snowballing** (backward + forward,
-Wohlin 2014) and merge its results in, download PDFs, **full-text screening**,
-verify citations, build the extraction sheet, generate figures, export
-references, export full-text exclusions with reasons, compute **inter-rater
-agreement**, draft the search-methods paragraph, write a review
-self-appraisal checklist, and write the provenance report.
-
-> **Terminology:** the between-phase step is **query expansion** -- it suggests
-> extra keywords drawn from the terms frequent in your included titles. It is not
-> citation snowballing (Wohlin 2014), which walks the reference/citation graph.
-> The two are not interchangeable: snowballing exists to escape your search
-> string's keyword bias, whereas expanding the query with words you already found
-> narrows toward that same vocabulary. If your protocol promises snowballing, use
-> the consolidation menu's **Citation snowballing** action (or `src/scripts/snowball.py`
-> directly in the manual path) and record it as a separate identification method.
-
-It is **resumable**: re-run `python src/slr.py`, choose "Resume an existing
-review," and it fast-forwards past every already-completed stage using saved
-checkpoints. Every review lives under its own `runs/<run-id>/` workspace
-(gitignored -- see [The srp/ library](#the-srp-library-config-state-provenance-export)
-below).
-
-A pipeline CSV that exists but can't actually be parsed (truncated mid-write,
-saved with the wrong encoding) is never treated as if it were simply missing
-or empty -- it stops the wizard with a clear message naming the file, instead
-of silently reporting "0 records" for a stage that actually failed to read
-its input. Fix or remove the named file, then resume the run.
-
-```bash
-python src/slr.py
-```
-
-**b) Manual (advanced / transparent): run the stage scripts yourself**
-
-Every stage `slr.py` runs under the hood is also a standalone script under
-`src/scripts/`, invocable directly. This is the same pipeline with nothing
-hidden -- useful if you want to inspect or hand-edit intermediate CSVs
-between stages, run a single stage in isolation, or wire the pipeline into
-your own automation. See [Running the pipeline](#running-the-pipeline) for
-the full command sequence.
-
-```bash
-git clone <this-repo-url>
-cd slr-pipeline
-
-python -m venv .venv
-source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.lock     # exact pins; requirements.txt = minimums
-
-cp .env.example .env                 # fill in a real MAILTO; add any API keys here
-                                     # (loaded automatically; flags override it)
-
-python src/scripts/search.py \
-    --query '"intrusion detection" AND "machine learning"' \
-    --year-from 2020 --year-to 2026 \
-    --mailto you@example.com \
-    --max-per-source 40 \
-    --out output/candidates.csv
-
-python src/scripts/dedup.py  --in output/candidates.csv       --out output/candidates_dedup.csv
-python src/scripts/screen.py --in output/candidates_dedup.csv --out output/screening.csv
-
-# Manual-paste AI-assist screening (no API keys) -- see "AI-assist screening" below
-python src/scripts/assist.py build --in output/candidates_dedup.csv --stage ta \
-    --out prompt_ta.txt --topic "ML-IDS systematic review"
-# paste prompt_ta.txt into any free web chatbot; save the reply to reply.txt
-python src/scripts/assist.py parse --response reply.txt --into output/screening.csv --stage ta
-
-python src/scripts/download.py --in output/candidates_dedup.csv --mailto you@example.com --outdir pdfs
-python src/scripts/verify_citations.py --csv output/candidates_dedup.csv --limit 10
-
-# Once a human has filled in ta_decision/ft_decision in screening.csv:
-python src/scripts/extract.py --in output/screening.csv --out output/extraction.csv
-
-# Once a human has filled in venue_tier/R/A/T/C/quality_tier in extraction.csv:
-python src/scripts/figures.py --quality output/extraction.csv --outdir figures
-
-# Export the included set for your reference manager:
-python src/scripts/export.py --in output/extraction.csv --out-bib references.bib \
-    --out-ris references.ris --included-only
-```
-
-### Tests
+## Tests
 
 ```bash
 pip install pytest
@@ -309,47 +416,16 @@ preprint/published pairs), the PRISMA count derivation and its cross-phase
 totals, the chatbot-reply parser's refusal to fabricate or misattribute a
 decision, BibTeX key collisions, Cohen's kappa against its textbook worked
 example, and the guarantee that API keys never reach `runs/<id>/config.json`.
-Run it after changing anything under `src/srp/` or `src/scripts/`.
-
-A real run of either path writes `output/` and `pdfs/` (manual path) or
-`runs/<run-id>/` (guided path) into your working directory -- both are
-gitignored. This repository ships with a **committed demonstration run**
-instead, under `examples/`: `examples/demo_output/` holds the real CSVs
-produced by an actual ML-IDS search (candidates, dedup, screening, download
-log, citation verification). The open-access PDFs that `src/scripts/download.py`
-fetched for that same run are not tracked in git (12 PDFs, ~50 MB of
-example data that every `pipx`/`pip install git+...` would otherwise
-re-download for no reason) and are not distributed with the releases;
-the CSVs in `examples/demo_output/` are the demonstration record. `examples/` additionally keeps a small curated
-sample of each output -- including a fully-decided screening sheet, a
-filled-in extraction/quality-scoring sheet, and the figures `src/scripts/figures.py`
-renders from them (`examples/figures/`) -- so you can see the CSV and figure
-shapes at a glance; see `examples/README.md` for the exact commands used and
-one real API gotcha hit along the way.
-
-### What you change vs. what you don't
-
-Every script under `src/scripts/` follows the same convention, stated right after
-its module docstring: the **command-line flags are what you're meant to
-change** day to day (search terms, thresholds, paths, `--mailto`) -- run
-`python src/scripts/<script>.py --help` to see them. The code *below* that point
-is marked in two ways: `# --- API internals ---` over anything that builds a
-request URL or parses a response from an external API (breaks only if that
-API's contract changes), and `# --- core logic ---` over the dedup match
-loop, the PRISMA count derivation, and the plotting geometry (safe to leave
-alone unless you're deliberately extending the tool). You should not need to
-edit anything below either marker for a normal review. `slr.py` and the
-`src/srp/` library follow the same two markers for the same reason -- the wizard
-prompts and consolidation menu are what you interact with; the phase
-orchestration and query-expansion logic underneath are marked `# --- core logic ---`
-and don't need touching for a normal review either.
+The desktop app has its own files (`tests/test_desktop_*.py`): they drive a whole review
+through its service layer with no window and no network. Run the suite after
+changing anything under `src/`.
 
 ## Repository layout
 
 ```
-SLR_Pipeline_UI/
+slr-pipeline/
 ├── src/
-│   ├── slr_desktop/            # the desktop app (new in this project)
+│   ├── slr_desktop/            # the desktop app (`slr-ui`, `slr-desktop`)
 │   │   ├── app.py              # starts the window (`slr-ui`, `slr-desktop`)
 │   │   ├── api.py              # the bridge the page calls
 │   │   ├── service.py          # every pipeline operation, with no UI code
@@ -380,7 +456,7 @@ SLR_Pipeline_UI/
 │       ├── extract.py          # build the Stage-4/5 extraction + quality-scoring template
 │       ├── figures.py          # PRISMA flow diagrams + quality-/venue-tier charts
 │       └── export.py           # export included studies to BibTeX / RIS
-├── docs/                       # the full guides: methodology, script reference, AI-assist
+├── docs/                       # the full guides: methodology, script reference, AI-assist, desktop app
 ├── tests/                      # pytest suite (`python -m pytest tests/`)
 ├── examples/                   # demo inputs, a completed demo run, and generated figures
 │   ├── README.md
@@ -390,14 +466,14 @@ SLR_Pipeline_UI/
 │   # demo_pdfs/ (the open-access PDFs from that run) is NOT tracked here and is
 │   # not distributed with the releases, so a `pipx`/`pip install git+...` never
 │   # has to download 50 MB of example PDFs to run the tool.
-├── .github/workflows/tests.yml # CI: runs the pytest suite on push/PR
-├── pyproject.toml              # package metadata; `slr-ui`, `slr-desktop` and `slr` entry points
+├── .github/workflows/tests.yml # CI: the pytest suite on Linux, Windows and macOS, on push/PR
+├── pyproject.toml              # package metadata; `slr`, `slr-ui` and `slr-desktop` entry points; the `gui` extra
 ├── requirements.txt            # minimum versions
 ├── requirements.lock           # exact pins -- use these for a review you'll publish
 ├── .env.example
 ├── CITATION.cff                # citation metadata for the software
 ├── LICENSE.txt                 # MIT -- applies to the code (everything under src/)
-├── NOTICE                      # what comes from slr-pipeline and what is new here
+├── NOTICE                      # origin of the desktop app, and which files belong to which part
 ├── LICENSE-docs                # CC-BY-4.0 -- applies to README.md, docs/, examples/README.md
 └── .gitignore                  # ignores output/, pdfs/, runs/ -- a real run's working files
 ```
@@ -435,30 +511,34 @@ query-expansion loop between search rounds and the always-on provenance log.
 
 ## Citing
 
-If this software contributes to a published review, please cite it using the
-metadata in `CITATION.cff` (GitHub renders it as the "Cite this repository"
-button). Reviews should also report the version used; the provenance report
-records it automatically.
+If slr-pipeline contributes to a published review, please cite the software
+using the metadata in `CITATION.cff` (GitHub renders it as the "Cite this
+repository" button). Reviews run with the pipeline should also report the
+version used; the provenance report records it automatically.
 
 ## Credits
 
-SLR Pipeline UI is designed and developed by **Md Faizun Nur Islam**. It is
-built on release 1.3.4 of slr-pipeline by Md Nayeem Hossain, used under the MIT
-and CC BY 4.0 licences. [`NOTICE`](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/NOTICE) lists which files come from it and
-which are new here.
+- **Md Nayeem Hossain** designed and developed slr-pipeline: the method, the
+  review pipeline (`src/srp/`, `src/scripts/`) and the guided terminal app
+  (`src/slr.py`).
+- **Md Faizun Nur Islam** designed and developed the desktop app
+  (`src/slr_desktop/`), which joined the project in version 1.4.0.
+
+[`NOTICE`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/NOTICE) records the origin of the desktop app and
+which files belong to which part.
 
 ## License
 
-Licensing is split by content type, as in the original project:
+This repository's licensing is split by content type:
 
-- **Code** (everything under `src/`: the desktop app in `src/slr_desktop/`, and
-  `slr.py`, `src/srp/`, `src/scripts/` from slr-pipeline) is licensed under the
-  **MIT License** -- see [`LICENSE.txt`](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/LICENSE.txt).
+- **Code** (everything under `src/`: `slr.py`, `src/srp/`, every script under
+  `src/scripts/`, and the desktop app in `src/slr_desktop/`) is licensed under
+  the **MIT License** -- see [`LICENSE.txt`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/LICENSE.txt).
 - **Documentation** (this README, `docs/` and `examples/README.md`) is licensed
   under **Creative Commons Attribution 4.0 International (CC-BY-4.0)** -- see
-  [`LICENSE-docs`](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/LICENSE-docs). It is adapted from slr-pipeline's
-  documentation; the changes are stated in that file.
+  [`LICENSE-docs`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/LICENSE-docs). You're free to reuse, adapt,
+  and redistribute the methodology write-up for any purpose, including
+  commercially, as long as you give appropriate credit.
 
-Copyright (c) 2026 Md Faizun Nur Islam (SLR Pipeline UI: the desktop app and the changes
-made in this repository). The original project's copyright notice is kept in
-[`LICENSE.txt`](https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/LICENSE.txt), as the MIT License requires.
+Copyright (c) 2026 Md Nayeem Hossain (the pipeline and the terminal app) and
+Md Faizun Nur Islam (the desktop app).

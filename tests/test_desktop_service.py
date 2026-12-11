@@ -80,6 +80,10 @@ class TestCreate:
         assert not any("api_key" in k for k in config)
         names = [e["event"] for e in events(svc, out["run_id"])]
         assert names[:2] == ["review_created", "tool_version"]
+        # the version event says which interface and which version, nothing else
+        stamp = events(svc, out["run_id"])[1]
+        assert set(stamp) == {"ts", "event", "version", "interface"}
+        assert stamp["interface"] == "desktop"
 
     def test_default_grey_literature_reason_is_recorded(self, svc):
         run_id = svc.create_run(FORM)["run_id"]

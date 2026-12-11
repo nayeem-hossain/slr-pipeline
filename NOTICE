@@ -1,29 +1,32 @@
-slr-pipeline-ui
-Copyright (c) 2026 Md Faizun Nur Islam
+slr-pipeline
+Copyright (c) 2026 Md Nayeem Hossain
+Copyright (c) 2026 Md Faizun Nur Islam (the desktop app)
+https://github.com/nayeem-hossain/slr-pipeline
+Code: MIT License. Documentation: CC BY 4.0.
 
-This project is a redesigned and enhanced user interface for the SLR Pipeline
-project, built on top of:
+Origin of the desktop app
 
-    slr-pipeline
-    Copyright (c) 2026 Md Nayeem Hossain
-    https://github.com/nayeem-hossain/slr-pipeline
-    Code: MIT License. Documentation: CC BY 4.0.
+The desktop app in this project was designed and developed by Md Faizun Nur
+Islam. It began as a separate distribution built on slr-pipeline 1.3.4 and was
+merged into slr-pipeline in version 1.4.0. Since then it is one project and
+one package: the pipeline with two interfaces, the guided terminal app and the
+desktop app.
 
-What comes from the original project
+The pipeline, by Md Nayeem Hossain
     src/slr.py, src/srp/, src/scripts/   the review pipeline and the guided
                                          terminal app
     docs/methodology.md, docs/script-reference.md, docs/ai-assist.md,
     examples/                            the methodology write-up and examples
     tests/ (all files except test_desktop_*.py)
 
-What is new in this repository
+The desktop app, by Md Faizun Nur Islam
     src/slr_desktop/                     the desktop app (window, front end,
                                          service layer, browser mode)
     tests/test_desktop_*.py
     docs/desktop-app.md
-    Small changes to the original files, listed in CHANGELOG.md under 1.0.0.
+    Small changes to the pipeline files, listed in CHANGELOG.md under 1.4.0
+    and under the desktop app's earlier releases below it.
 
-Both parts are distributed under the MIT License (LICENSE.txt). The original
-copyright notice is retained as that license requires. The documentation is
-distributed under CC BY 4.0 (LICENSE-docs), with attribution to the original
-author and a statement of the changes made.
+Both parts are distributed under the MIT License (LICENSE.txt), which carries
+both copyright notices. The documentation is distributed under CC BY 4.0
+(LICENSE-docs).

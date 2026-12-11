@@ -1,14 +1,17 @@
 [project]
-name = "slr-pipeline-ui"
-version = "1.2.3"
-description = "Desktop app for running a systematic literature review end to end: search, dedup, screening, full-text assessment, extraction, PRISMA 2020 figures and an audit trail. A redesigned UI built on slr-pipeline."
+name = "slr-pipeline"
+version = "1.4.0"
+description = "A guided, auditable systematic-literature-review pipeline with a terminal app and a desktop app: search, dedup, screen, extract, appraise, and report against PRISMA 2020."
 readme = "README.md"
 requires-python = ">=3.10"
 # Covers the Python source and the desktop app's front end (src/) -- README.md,
 # docs/ and examples/README.md are separately licensed under CC-BY-4.0; see
 # LICENSE-docs and the README's own "## License" section for the split.
 license = {file = "LICENSE.txt"}
-authors = [{name = "Md Faizun Nur Islam"}]
+authors = [
+    {name = "Md Nayeem Hossain"},
+    {name = "Md Faizun Nur Islam"},
+]
 keywords = ["systematic literature review", "PRISMA 2020", "screening", "citation verification", "research software", "desktop app"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -23,27 +26,31 @@ dependencies = [
     "matplotlib>=3.6",
     "questionary>=2.0",
     "rich>=13.0",
-    # The desktop window. Without a native web view (some Linux setups), the
-    # same UI still runs with `slr-ui --browser`.
-    "pywebview>=5.0",
 ]
 
 [project.optional-dependencies]
+# The desktop app's window: pip install "slr-pipeline[gui]". Kept out of the
+# base install so the terminal app and the stage scripts stay light. Without
+# it, the same UI still runs in a browser with `slr-ui --browser`.
+gui = ["pywebview>=5.0"]
 dev = ["pytest>=7.0"]
 
 [project.urls]
-Repository = "https://github.com/faizunnur/SLR_Pipeline_UI"
-Changelog = "https://github.com/faizunnur/SLR_Pipeline_UI/blob/main/CHANGELOG.md"
+Repository = "https://github.com/nayeem-hossain/slr-pipeline"
+Changelog = "https://github.com/nayeem-hossain/slr-pipeline/blob/main/CHANGELOG.md"
+
+# `slr` launches the guided terminal app (the same as `python src/slr.py`).
 # `slr-ui` starts the desktop app from a terminal (and is the one to use for
 # `--browser` / `--help`, whose output a windowed launcher cannot print on
-# Windows). `slr` is the original guided terminal app, kept unchanged: a review
-# can be continued in either interface. `src/scripts/<stage>.py` remain
-# individually readable and directly runnable, exactly as upstream.
+# Windows). A review can be continued in either interface. Installing through
+# pip/pipx is a convenience, not a reason to hide anything:
+# `src/scripts/<stage>.py` remain individually readable and directly runnable
+# from the installed package or a plain git clone.
 [project.scripts]
-slr-ui = "slr_desktop.app:main"
 slr = "slr:main"
+slr-ui = "slr_desktop.app:main"
 
-# Same app, launched without a console window (for a shortcut or the Start menu).
+# Same desktop app, launched without a console window (for a shortcut or the Start menu).
 [project.gui-scripts]
 slr-desktop = "slr_desktop.app:main"
 

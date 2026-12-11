@@ -10,6 +10,9 @@ one can be continued in the other.
 
 ## Starting it
 
+The desktop window is an optional part of the package. Install it with
+`pip install "slr-pipeline[gui]"`, then:
+
 ```bash
 slr-ui                          # the window
 slr-ui --workspace D:\Reviews   # use (and remember) another workspace folder

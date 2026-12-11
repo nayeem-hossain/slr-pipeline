@@ -13,7 +13,7 @@ import re
 
 import requests
 
-REPO = "faizunnur/SLR_Pipeline_UI"
+REPO = "nayeem-hossain/slr-pipeline"
 _RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 

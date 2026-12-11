@@ -1,9 +1,8 @@
 MIT License
 
-Copyright (c) 2026 Md Faizun Nur Islam (slr-pipeline-ui: the desktop app in
-src/slr_desktop/ and all changes made in this repository)
-Copyright (c) 2026 Md Nayeem Hossain (the original slr-pipeline,
-https://github.com/nayeem-hossain/slr-pipeline, on which this work is built)
+Copyright (c) 2026 Md Nayeem Hossain (slr-pipeline: the review pipeline, the
+guided terminal app and the stage scripts)
+Copyright (c) 2026 Md Faizun Nur Islam (the desktop app in src/slr_desktop/)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

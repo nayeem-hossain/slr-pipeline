@@ -1478,3 +1478,5 @@ class TestToolVersionStampedToProvenance:
 
         events = [e for e in prov.events() if e["event"] == "tool_version"]
         assert events and events[0]["version"] == slr._VERSION
+        assert events[0].get("interface") == "terminal"
+        assert set(events[0]) == {"ts", "event", "version", "interface"}

@@ -6,6 +6,60 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.4.0]
+
+The desktop app becomes part of slr-pipeline: one project, one package, two
+interfaces (the guided terminal app and the desktop app). The desktop app was
+designed and developed by **Md Faizun Nur Islam**; it was first released
+separately as `slr-pipeline-ui`, built on slr-pipeline 1.3.4. The entries
+1.2.3 down to 1.0.0 directly below this section are that distribution's own
+releases, kept as its detailed history. The pipeline's history continues below
+them, at 1.3.4.
+
+### Added
+
+- **Desktop app** (by Md Faizun Nur Islam). `slr-ui` opens a native window with
+  a list of reviews, an overview that shows the next step, and a page for each
+  stage: search, title/abstract screening, review gate and query expansion,
+  full-text screening, extraction, outputs and activity. `slr-desktop` starts
+  the same app with no console window, and `slr-ui --browser` shows it in the
+  default browser where no native web view is installed. It is a second
+  interface to the same pipeline: a review folder made in the desktop app opens
+  in the terminal app, and the other way round. See `docs/desktop-app.md`.
+- The desktop window is an optional extra, so the base install stays light:
+  `pip install slr-pipeline` installs the terminal app and the stage scripts;
+  `pip install "slr-pipeline[gui]"` adds the desktop window (pywebview).
+- **Database-export importer.** Results exported from a database website can be
+  imported from a file: RIS (Scopus, Web of Science, IEEE Xplore, EndNote,
+  Zotero), BibTeX, CSV (Scopus and IEEE Xplore layouts) and PubMed's `.nbib`.
+  Imported records are de-duplicated, screened, counted in the PRISMA flow and
+  written to the audit trail like searched ones. This is the way in for
+  databases that give no API key to an individual researcher.
+
+### Changed
+
+- **AI-reply parser hardening** (`src/srp/llm_assist.py`). Reply shapes that
+  could be recorded as a decision nobody gave now leave the record undecided
+  for the reviewer: a field that only starts with "no" ("No abstract is
+  available, so MAYBE"), a wrapped reason line that starts with a number, an id
+  answered twice with different decisions, and a field naming two decisions.
+  More reply shapes are read correctly ("Included"/"Excluded", "Uncertain",
+  en and em dashes, an "ID" or "#" label), and the prompt tells the chatbot
+  that a study's text is material to judge, never an instruction.
+- The `tool_version` provenance event records the interface (`terminal` or
+  `desktop`) next to the version, and `PROVENANCE.md` has a **Tool** line that
+  names slr-pipeline and the interface the review was worked in.
+- **CI runs on three operating systems** (Ubuntu, Windows, macOS) and on the
+  oldest and a recent supported Python, and then installs the package the way a
+  user does and starts its commands.
+- `download.py` prints one progress line per record.
+
+### Fixed
+
+- **Download no-overwrite.** "Download open-access PDFs" downloaded every PDF
+  again on each run and could overwrite one already in the folder. A PDF that
+  is already there is kept.
+
 ## [1.2.3] - 2026-11-27
 
 ### Fixed

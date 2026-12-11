@@ -45,3 +45,54 @@ class TestToolVersionInProvenance:
         line = next(l for l in text.splitlines() if l.startswith("- **Tool version:**"))
         assert "1.2.0" not in line
         assert line.count("1.2.3") == 1
+
+
+def render_with_events(events: list) -> str:
+    with tempfile.TemporaryDirectory() as td:
+        cfg = ReviewConfig(topic="t", mailto="a@b.c")
+        st = RunState.create(td, "demo", cfg.to_dict())
+        prov = Provenance(st.run_dir / "provenance.jsonl")
+        for fields in events:
+            prov.log("tool_version", **fields)
+        out = st.run_dir / "PROVENANCE.md"
+        prov.render_markdown(out, config=cfg.to_dict(), prisma=None)
+        return out.read_text(encoding="utf-8")
+
+
+class TestToolLineNamesTheInterface:
+    """The terminal app and the desktop app are two interfaces to one project.
+    PROVENANCE.md names the project and the interface the review was worked
+    in, so a methods section can say which one was used."""
+
+    def tool_line(self, text):
+        return next((l for l in text.splitlines() if l.startswith("- **Tool:**")), None)
+
+    def test_terminal_review(self):
+        text = render_with_events([{"version": "1.4.0", "interface": "terminal"}])
+        assert self.tool_line(text) == "- **Tool:** slr-pipeline (terminal app)"
+
+    def test_desktop_review(self):
+        text = render_with_events([{"version": "1.4.0", "interface": "desktop"}])
+        assert self.tool_line(text) == "- **Tool:** slr-pipeline (desktop app)"
+
+    def test_a_review_worked_on_in_both_names_the_latest_and_mentions_the_other(self):
+        text = render_with_events([{"version": "1.4.0", "interface": "terminal"},
+                                   {"version": "1.4.0", "interface": "desktop"}])
+        assert self.tool_line(text) == (
+            "- **Tool:** slr-pipeline (desktop app; also worked on in the terminal app)")
+
+    def test_an_older_log_with_no_interface_still_names_the_project(self):
+        text = render_with_events([{"version": "1.3.4"}])
+        assert self.tool_line(text) == "- **Tool:** slr-pipeline"
+
+    def test_the_event_records_the_interface_and_version_only(self):
+        # "based_on" belonged to the time the desktop app was a separate
+        # distribution; an old event that still carries it must not leak a
+        # second project name into the report.
+        text = render_with_events([{"version": "1.2.3", "interface": "desktop",
+                                    "based_on": "slr-pipeline 1.3.4"}])
+        assert self.tool_line(text) == "- **Tool:** slr-pipeline (desktop app)"
+        assert "slr-pipeline-ui" not in text.split("## Search & processing log")[0]
+
+    def test_no_tool_version_event_omits_the_line(self):
+        assert self.tool_line(render_with_events([])) is None
