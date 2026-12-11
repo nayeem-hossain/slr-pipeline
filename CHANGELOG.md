@@ -39,7 +39,9 @@ them, at 1.3.4.
   folder to `trash/` in the workspace. The app lists trashed reviews with
   *Restore*; *Delete forever* is a separate action with its own confirmation.
   Restoring never overwrites a review that has taken the same id meanwhile.
-  Both moves are written to the review's provenance log.
+  Both moves are written to the review's provenance log. A review is deleted
+  with **Delete review** on its Overview page; *Trash* in the left panel shows
+  how many deleted reviews are waiting.
 
 ### Changed
 
@@ -56,7 +58,11 @@ them, at 1.3.4.
   names slr-pipeline and the interface the review was worked in.
 - **CI runs on three operating systems** (Ubuntu, Windows, macOS) and on the
   oldest and a recent supported Python, and then installs the package the way a
-  user does and starts its commands.
+  user does and starts its commands. It runs on a push to `main` or to any
+  `feature/**` branch and on pull requests, and can be started by hand from the
+  Actions tab (*Run workflow*).
+- The desktop app is named **SLR Pipeline** (window title, desktop shortcut and
+  Start-menu entry, About page).
 - `download.py` prints one progress line per record.
 
 ### Fixed
