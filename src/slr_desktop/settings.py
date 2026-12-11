@@ -14,7 +14,7 @@ def settings_path() -> Path:
     override = os.environ.get("SLR_UI_SETTINGS")
     if override:
         return Path(override)
-    return Path.home() / ".slr-pipeline-ui" / "settings.json"
+    return Path.home() / ".slr-pipeline" / "settings.json"
 
 
 def default_workspace() -> Path:

@@ -74,7 +74,7 @@ _PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundleDisplayName</key><string>{name}</string>
-  <key>CFBundleIdentifier</key><string>io.github.faizunnur.slr-pipeline-ui</string>
+  <key>CFBundleIdentifier</key><string>io.github.nayeem-hossain.slr-pipeline</string>
   <key>CFBundleExecutable</key><string>launcher</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1</string>
@@ -115,7 +115,7 @@ def _linux(folders: list[Path] | None) -> list[Path]:
             "Terminal=false\nCategories=Science;Education;\n")
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / "slr-pipeline-ui.desktop"
+        path = folder / "slr-pipeline.desktop"
         path.write_text(body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
         out.append(path)

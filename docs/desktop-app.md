@@ -30,7 +30,7 @@ slr-ui --debug                  # open the web inspector with the window
 | Reviews | `<workspace>/runs/<review-id>/` (one folder per review) |
 | API keys | `<workspace>/.env` |
 | Deleted reviews | `<workspace>/trash/<review-id>/` (until restored or deleted forever) |
-| App preferences (workspace path, theme) | `~/.slr-pipeline-ui/settings.json` |
+| App preferences (workspace path, theme) | `~/.slr-pipeline/settings.json` |
 
 The default workspace is `Documents/SLR Pipeline`. Change it under *Settings &
 about*. API keys are loaded into memory when the app starts and are never
