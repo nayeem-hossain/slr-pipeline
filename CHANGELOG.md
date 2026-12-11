@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
-## [1.4.0]
+## [1.4.0] - 2026-12-11
 
 The desktop app becomes part of slr-pipeline: one project, one package, two
 interfaces (the guided terminal app and the desktop app). The desktop app was
