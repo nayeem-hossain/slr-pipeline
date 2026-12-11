@@ -228,6 +228,8 @@ async function render() {
     } else {
       S.run = null;
     }
+    // the sidebar shows how many deleted reviews wait in the trash
+    S.trashCount = await call("list_trash").then((t) => t.length, () => 0);
     if (seq !== renderSeq) return;
     renderSidebar();
     const fn = S.route.name === "run" ? S.views["run:" + S.route.tab] : S.views[S.route.name];

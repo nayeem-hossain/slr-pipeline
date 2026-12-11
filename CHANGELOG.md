@@ -35,6 +35,11 @@ them, at 1.3.4.
   Imported records are de-duplicated, screened, counted in the PRISMA flow and
   written to the audit trail like searched ones. This is the way in for
   databases that give no API key to an individual researcher.
+- **Trash for deleted reviews** (desktop app). Deleting a review moves its
+  folder to `trash/` in the workspace. The app lists trashed reviews with
+  *Restore*; *Delete forever* is a separate action with its own confirmation.
+  Restoring never overwrites a review that has taken the same id meanwhile.
+  Both moves are written to the review's provenance log.
 
 ### Changed
 

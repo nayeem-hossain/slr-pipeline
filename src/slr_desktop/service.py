@@ -27,7 +27,7 @@ import shutil
 import sys
 from collections import Counter
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -54,6 +54,8 @@ from slr_desktop.jobs import JobContext, JobManager
 
 APP_NAME = "SLR Pipeline UI"
 DEVELOPER = "Md Nayeem Hossain, Md Faizun Nur Islam"
+# Written into a trashed review folder: its original id and when it was deleted.
+TRASH_INFO = "trashed.json"
 
 BATCH_SIZE = tui._BATCH_SIZE
 EXCLUDE_SAMPLE_SIZE = tui._EXCLUDE_SAMPLE_SIZE
@@ -231,6 +233,9 @@ class ReviewService:
         self.workspace = workspace
         self.runs_dir = workspace / "runs"
         self.runs_dir.mkdir(exist_ok=True)
+        # Deleted reviews wait here (created on first use). It sits beside
+        # runs/, so neither interface lists a trashed review as a review.
+        self.trash_dir = workspace / "trash"
         self.env_path = workspace / ".env"
         self.jobs.cwd = str(workspace)
         # Keys live in the workspace's .env, exactly like the terminal app's
@@ -1926,15 +1931,91 @@ class ReviewService:
         os.environ.pop(var, None)
         return self.api_keys()
 
-    # --- delete a run (with the user's confirmation in the UI) -------------
+    # --- delete a run: into the trash first, for good only on request ------
+    # Deleting moves the whole review folder to <workspace>/trash/, where it
+    # can be restored unchanged. Only delete_run_forever() removes files, and
+    # the UI asks for its own confirmation before calling it.
     def delete_run(self, run_id: str) -> dict:
         self._guard_idle()
-        run_dir = (self.runs_dir / run_id).resolve()
-        if self.runs_dir.resolve() not in run_dir.parents or not (run_dir / "state.json").exists():
+        runs = self.runs_dir.resolve()
+        run_dir = (runs / str(run_id)).resolve()
+        if run_dir.parent != runs or not (run_dir / "state.json").exists():
             raise ServiceError("Not a review folder.")
-        shutil.rmtree(run_dir)
-        self._opened.discard(run_id)
-        return {"deleted": run_id}
+        self.trash_dir.mkdir(exist_ok=True)
+        # The same review id can be deleted more than once over time (delete,
+        # start a new review with that topic, delete again): keep every copy.
+        trash_id = tui._unique_run_id(self.trash_dir, run_dir.name)
+        dest = self.trash_dir / trash_id
+        try:
+            run_dir.rename(dest)  # same workspace: one move, all or nothing
+        except OSError as e:
+            raise ServiceError("Could not move the review to the trash. Close any of its files "
+                               f"that are open in another program, then try again. ({e})")
+        deleted = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        (dest / TRASH_INFO).write_text(
+            json.dumps({"run_id": run_dir.name, "deleted": deleted}, indent=2), encoding="utf-8")
+        Provenance(dest / "provenance.jsonl").log("review_trashed", run_id=run_dir.name)
+        self._opened.discard(run_dir.name)
+        return {"deleted": run_dir.name, "trash_id": trash_id}
+
+    def _trash_entry(self, trash_id: str) -> Path:
+        trash = self.trash_dir.resolve()
+        entry = (trash / str(trash_id)).resolve()
+        if entry.parent != trash or not (entry / "state.json").exists():
+            raise ServiceError("Not a review in the trash.")
+        return entry
+
+    @staticmethod
+    def _trash_info(entry: Path) -> dict:
+        try:
+            info = json.loads((entry / TRASH_INFO).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return info if isinstance(info, dict) else {}
+
+    def list_trash(self) -> list[dict]:
+        out = []
+        if not self.trash_dir.is_dir():
+            return out
+        for trash_id in RunState.list_runs(self.trash_dir):
+            entry = self.trash_dir / trash_id
+            info = self._trash_info(entry)
+            run_id = info.get("run_id") or trash_id
+            try:
+                topic = RunState.load(entry).config.get("topic") or run_id
+            except (OSError, ValueError):
+                topic = run_id
+            out.append({"trash_id": trash_id, "run_id": run_id, "topic": topic,
+                        "deleted": info.get("deleted", "")})
+        out.sort(key=lambda r: r["deleted"], reverse=True)
+        return out
+
+    def restore_run(self, trash_id: str) -> dict:
+        self._guard_idle()
+        entry = self._trash_entry(trash_id)
+        wanted = self._trash_info(entry).get("run_id") or entry.name
+        # If a new review took the old id meanwhile, the restored one gets the
+        # next free id; nothing is overwritten.
+        run_id = tui._unique_run_id(self.runs_dir, wanted)
+        dest = self.runs_dir / run_id
+        try:
+            entry.rename(dest)
+        except OSError as e:
+            raise ServiceError("Could not restore the review. Close any of its files that are "
+                               f"open in another program, then try again. ({e})")
+        (dest / TRASH_INFO).unlink(missing_ok=True)
+        state = RunState.load(dest)
+        if state.state.get("run_id") != run_id:
+            state.state["run_id"] = run_id
+            state.save()
+        Provenance(dest / "provenance.jsonl").log("review_restored", run_id=run_id)
+        return {"run_id": run_id}
+
+    def delete_run_forever(self, trash_id: str) -> dict:
+        """Permanent. Only a review that is already in the trash can be removed."""
+        entry = self._trash_entry(trash_id)
+        shutil.rmtree(entry)
+        return {"deleted_forever": trash_id}
 
     def export_settings_json(self) -> str:
         return json.dumps(self.app_info(), indent=2)

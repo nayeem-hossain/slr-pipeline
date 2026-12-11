@@ -248,6 +248,7 @@ for _name in (
     "update_extraction", "export_references", "export_exclusions", "write_provenance",
     "write_methods", "write_self_appraisal", "kappa", "diagnose", "provenance_events",
     "outputs", "read_text", "api_keys", "set_api_key", "delete_api_key", "delete_run",
+    "list_trash", "restore_run", "delete_run_forever",
     "preview_import", "list_imports", "attach_pdf", "set_screening_aids", "restore_decision",
 ):
     setattr(Api, _name, _forward(_name))

@@ -372,6 +372,9 @@ One window for the whole review, on top of the same pipeline. The full guide is
   figures run in the background with a live log and a cancel button.
 - **Light and dark themes**, keyboard navigation, and a browser mode for
   machines without a native web view.
+- **Deleting is not final.** A deleted review moves to the trash in your
+  workspace, where you can restore it; deleting it forever is a separate step
+  that asks again.
 
 | Screening | Review gate |
 |---|---|

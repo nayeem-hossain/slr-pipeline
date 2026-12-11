@@ -296,12 +296,12 @@ class TestSafety:
             assert info["effect"] and info["steps"] and info["site"]
             assert info["url"].startswith("https://")
 
-    def test_delete_run_only_removes_a_review_folder(self, svc):
+    def test_delete_run_only_accepts_a_review_folder(self, svc):
         run_id = svc.create_run(FORM)["run_id"]
-        with pytest.raises(ServiceError, match="Not a review folder"):
-            svc.delete_run("..")
-        svc.delete_run(run_id)
-        assert svc.list_runs() == []
+        for bad in ("..", "", ".", "../runs", "no-such-review", f"{run_id}/phase_1"):
+            with pytest.raises(ServiceError, match="Not a review folder"):
+                svc.delete_run(bad)
+        assert [r["run_id"] for r in svc.list_runs()] == [run_id]
 
     def test_secret_flag_values_are_masked_in_the_log(self):
         shown = redact_cmd(["python", "search.py", "--scopus-insttoken", "TOKEN", "--out", "a b.csv"])
@@ -450,3 +450,116 @@ class TestEasyStart:
         body = path.read_text(encoding="utf-8")
         assert body.startswith("[Desktop Entry]") and "Terminal=false" in body
         assert "Exec=" in body and "slr" in body
+
+
+class TestTrash:
+    """Deleting a review must not be able to lose it: delete moves the folder
+    into the workspace's trash, restore brings it back unchanged, and only the
+    separate delete-forever action removes files."""
+
+    def files(self, folder):
+        return {p.relative_to(folder).as_posix(): p.read_bytes()
+                for p in folder.rglob("*") if p.is_file()}
+
+    def test_delete_moves_the_review_into_the_trash_with_every_file(self, svc):
+        run_id = svc.create_run(FORM)["run_id"]
+        (svc.runs_dir / run_id / "phase_1").mkdir()
+        shutil.copy(SAMPLE, svc.runs_dir / run_id / "phase_1" / "candidates.csv")
+        before = self.files(svc.runs_dir / run_id)
+
+        out = svc.delete_run(run_id)
+
+        assert svc.list_runs() == []
+        assert not (svc.runs_dir / run_id).exists()
+        trashed = svc.trash_dir / out["trash_id"]
+        after = self.files(trashed)
+        for name, content in before.items():
+            if name != "provenance.jsonl":
+                assert after[name] == content, name
+        # the audit trail is kept and says what happened to the review
+        assert after["provenance.jsonl"].startswith(before["provenance.jsonl"])
+        last = json.loads(after["provenance.jsonl"].decode("utf-8").splitlines()[-1])
+        assert last["event"] == "review_trashed"
+
+        listed = svc.list_trash()
+        assert [(t["trash_id"], t["run_id"], t["topic"]) for t in listed] == [
+            (out["trash_id"], run_id, FORM["topic"])]
+        assert listed[0]["deleted"]
+
+    def test_an_empty_or_missing_trash_lists_nothing(self, svc):
+        assert svc.list_trash() == []
+        svc.trash_dir.mkdir()
+        (svc.trash_dir / "not-a-review").mkdir()
+        assert svc.list_trash() == []
+
+    def test_restore_brings_the_review_back_as_it_was(self, svc, searched):
+        first = svc.get_screening(searched, 1)["rows"][0]["id"]
+        svc.set_ta_decision(searched, 1, first, "exclude", "off topic")
+        screening_before = svc.get_screening(searched, 1)
+        before = self.files(svc.runs_dir / searched)
+
+        trash_id = svc.delete_run(searched)["trash_id"]
+        out = svc.restore_run(trash_id)
+
+        assert out == {"run_id": searched}
+        assert svc.list_trash() == []
+        assert [r["run_id"] for r in svc.list_runs()] == [searched]
+        after = self.files(svc.runs_dir / searched)
+        assert set(after) == set(before)  # the trash marker file is gone again
+        for name, content in before.items():
+            if name != "provenance.jsonl":
+                assert after[name] == content, name
+        assert svc.get_screening(searched, 1)["rows"] == screening_before["rows"]
+        names = [e["event"] for e in events(svc, searched)]
+        assert [n for n in names if n.startswith("review_")][-2:] == [
+            "review_trashed", "review_restored"]
+
+    def test_restore_never_overwrites_a_review_that_took_the_same_id(self, svc):
+        first = svc.create_run(FORM)["run_id"]
+        trash_id = svc.delete_run(first)["trash_id"]
+        second = svc.create_run(FORM)["run_id"]
+        assert second == first  # the id was free again
+        marker = svc.runs_dir / second / "marker.txt"
+        marker.write_text("the newer review", encoding="utf-8")
+
+        restored = svc.restore_run(trash_id)["run_id"]
+
+        assert restored != second
+        assert marker.read_text(encoding="utf-8") == "the newer review"
+        assert sorted(r["run_id"] for r in svc.list_runs()) == sorted([second, restored])
+        assert svc.get_run(restored)["run_id"] == restored
+
+    def test_deleting_the_same_id_twice_keeps_both_copies(self, svc):
+        first = svc.create_run(FORM)["run_id"]
+        a = svc.delete_run(first)["trash_id"]
+        second = svc.create_run(FORM)["run_id"]
+        b = svc.delete_run(second)["trash_id"]
+        assert a != b
+        assert sorted(t["trash_id"] for t in svc.list_trash()) == sorted([a, b])
+
+    def test_delete_forever_removes_only_that_trashed_review(self, svc):
+        keep = svc.create_run(FORM)["run_id"]
+        gone = svc.create_run({**FORM, "topic": "Another topic"})["run_id"]
+        other = svc.create_run({**FORM, "topic": "A third topic"})["run_id"]
+        gone_id = svc.delete_run(gone)["trash_id"]
+        other_id = svc.delete_run(other)["trash_id"]
+
+        svc.delete_run_forever(gone_id)
+
+        assert not (svc.trash_dir / gone_id).exists()
+        assert [t["trash_id"] for t in svc.list_trash()] == [other_id]
+        assert [r["run_id"] for r in svc.list_runs()] == [keep]
+        with pytest.raises(ServiceError, match="Not a review in the trash"):
+            svc.restore_run(gone_id)
+
+    def test_delete_forever_refuses_anything_that_is_not_in_the_trash(self, svc):
+        run_id = svc.create_run(FORM)["run_id"]
+        svc.delete_run(svc.create_run({**FORM, "topic": "Another topic"})["run_id"])
+        for bad in (run_id, "..", "", ".", f"../runs/{run_id}", "no-such-review"):
+            with pytest.raises(ServiceError, match="Not a review in the trash"):
+                svc.delete_run_forever(bad)
+            with pytest.raises(ServiceError, match="Not a review in the trash"):
+                svc.restore_run(bad)
+        # a live review can never be removed permanently in one step
+        assert (svc.runs_dir / run_id / "state.json").exists()
+        assert (svc.workspace / "runs").is_dir()

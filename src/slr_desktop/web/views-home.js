@@ -15,6 +15,7 @@ function renderSidebar() {
   side.append(h("div.brand", h("div.brand-mark", { "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     h("div", h("div.brand-name", "SLR Pipeline"), h("div.brand-ver", "Version " + (S.info ? S.info.version : "")))));
   side.append(item("All reviews", "/", r.name === "home" || r.name === "new"));
+  side.append(item("Trash", "/trash", r.name === "trash", undefined, S.trashCount ? String(S.trashCount) : null));
   if (r.name === "run" && S.run) {
     const run = S.run, target = run.progress.target || {};
     side.append(h("div.nav-label", "This review"), h("div.nav-run", { title: run.config.topic }, run.config.topic));
@@ -76,6 +77,39 @@ S.views.home = async (el) => {
   }
   el.append(h("p.small.faint", { style: "margin-top:22px" }, "Workspace: ",
     h("a", { onclick: () => openPath(S.info.workspace) }, S.info.workspace)));
+};
+
+/* ---- trash: deleted reviews, kept until restored or deleted forever ---- */
+async function trashReview(run) {
+  const ok = await confirmBox("Move this review to the trash?",
+    "“" + run.config.topic + "” will leave your list of reviews. Nothing is erased: you can restore it from the Trash on the All reviews page.",
+    "Move to trash", true);
+  if (!ok || !(await tryCall("delete_run", run.run_id))) return;
+  toast("Review moved to the trash.");
+  go("/");
+}
+S.views.trash = async (el) => {
+  const items = await call("list_trash");
+  el.append(h("div.page-head",
+    h("div.grow", h("h1", "Trash"),
+      h("p.muted", "Deleted reviews stay here with all their files until you restore them or delete them forever.")),
+    h("button.btn", { onclick: () => go("/") }, "Back to your reviews")));
+  if (!items.length) {
+    el.append(h("div.card.empty", h("h2", "The trash is empty"), h("p", "A review you delete is moved here first.")));
+    return;
+  }
+  const rows = items.map((it) => h("tr", h("td", it.topic), h("td", fmt.date(it.deleted)),
+    h("td", h("div.row",
+      h("button.btn.sm", { onclick: async () => {
+        const out = await tryCall("restore_run", it.trash_id);
+        if (out) { toast("Review restored."); go(runPath(out.run_id)); } } }, "Restore"),
+      h("button.btn.sm.danger", { onclick: async () => {
+        const ok = await confirmBox("Delete this review forever?",
+          "“" + it.topic + "” and all of its files (search results, screening decisions, the audit trail) will be erased from this computer. This cannot be undone.",
+          "Delete forever", true);
+        if (ok && (await tryCall("delete_run_forever", it.trash_id))) { toast("Review deleted forever."); render(); } } }, "Delete forever")))));
+  el.append(h("div.table-wrap", h("table",
+    h("thead", h("tr", h("th", "Review"), h("th", "Deleted"), h("th", ""))), h("tbody", rows))));
 };
 
 async function addShortcut() {

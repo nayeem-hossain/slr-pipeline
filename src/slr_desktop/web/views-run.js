@@ -30,7 +30,8 @@ function lockedNote(p) {
 S.views["run:overview"] = async (el) => {
   const run = S.run, c = run.config, t = run.progress.target || {};
   el.append(runHead(c.topic, "Created " + fmt.date(run.created) + (c.reviewer ? " · Reviewer " + c.reviewer : ""),
-    h("button.btn", { onclick: () => openPath(run.run_dir) }, "Open folder")));
+    h("button.btn", { onclick: () => openPath(run.run_dir) }, "Open folder"),
+    h("button.btn.danger", { onclick: () => trashReview(run) }, "Delete review")));
 
   el.append(h("div.nextstep",
     h("div.grow", h("div.label", "Next step"), h("strong", run.progress.label)),

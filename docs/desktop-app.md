@@ -29,6 +29,7 @@ slr-ui --debug                  # open the web inspector with the window
 |---|---|
 | Reviews | `<workspace>/runs/<review-id>/` (one folder per review) |
 | API keys | `<workspace>/.env` |
+| Deleted reviews | `<workspace>/trash/<review-id>/` (until restored or deleted forever) |
 | App preferences (workspace path, theme) | `~/.slr-pipeline-ui/settings.json` |
 
 The default workspace is `Documents/SLR Pipeline`. Change it under *Settings &
@@ -56,6 +57,12 @@ fixed once the review is created. The contact email, years, sources, the
 per-source cap, the reviewer name and the AI tool name can be edited later
 (*Overview > Edit search settings*).
 
+**Trash.** *Trash* in the left panel, under *All reviews*, shows how many
+deleted reviews are waiting. The trash lists each deleted review with **Restore**, which puts
+the folder back exactly as it was, and **Delete forever**, which erases it
+after its own confirmation. A restored review whose id has been taken by a
+newer review gets the next free id; nothing is overwritten.
+
 ### Overview
 
 - **Next step**, with a button that takes you there.
@@ -64,6 +71,8 @@ per-source cap, the reviewer name and the AI tool name can be edited later
 - **PRISMA flow so far**: identified, duplicates removed, screened, excluded,
   assessed at full text, included. Derived from the files on disk each time.
 - **Protocol**: the search string, criteria and appraisal instrument.
+- **Delete review** moves the review's folder to the trash (see *All reviews*).
+  Nothing is erased, and the move is written to the review's provenance log.
 
 ### Search
 
