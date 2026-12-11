@@ -334,7 +334,7 @@ S.views.keys = async (el) => {
 
 /* ---- settings & about ---- */
 const REPO_URL = "https://github.com/nayeem-hossain/slr-pipeline";
-const SHARE_TEXT = "SLR Pipeline UI: a free desktop app for systematic literature reviews. Search, screening, PRISMA 2020 flow and an audit trail in one window.";
+const SHARE_TEXT = "SLR Pipeline: a free desktop app for systematic literature reviews. Search, screening, PRISMA 2020 flow and an audit trail in one window.";
 const SHARE_TARGETS = [
   ["LinkedIn", "https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(REPO_URL)],
   ["X", "https://twitter.com/intent/tweet?text=" + encodeURIComponent(SHARE_TEXT) + "&url=" + encodeURIComponent(REPO_URL)],
@@ -353,7 +353,7 @@ S.views.about = async (el) => {
         h("button.btn.sm", { onclick: () => openPath(info.workspace) }, "Open folder"),
         h("button.btn.sm", { onclick: async () => { const out = await tryCall("choose_workspace"); if (out) { S.info = { ...S.info, ...out }; toast("Workspace changed."); go("/"); } } }, "Change…"))),
     h("div.card.stack", h("h2", "Desktop shortcut"),
-      h("p.muted", "Adds “SLR Pipeline UI” to your desktop" + (navigator.platform.startsWith("Win") ? " and Start menu" : "") + ", so the app opens with a double-click."),
+      h("p.muted", "Adds “SLR Pipeline” to your desktop" + (navigator.platform.startsWith("Win") ? " and Start menu" : "") + ", so the app opens with a double-click."),
       h("div.row", h("button.btn.sm", { onclick: addShortcut }, info.shortcut_done ? "Create it again" : "Add desktop shortcut"),
         info.shortcut_done ? h("span.badge.inc", "Added") : null)),
     h("div.card.stack", h("h2", "Appearance"),

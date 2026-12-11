@@ -59,7 +59,7 @@ def test_url_binds_to_loopback_and_carries_the_token(server):
 def test_serves_the_page_and_its_scripts(server):
     port, _ = server
     status, body = request(port, "GET", f"/index.html?t={TOKEN}")
-    assert status == 200 and b"SLR Pipeline UI" in body
+    assert status == 200 and b"SLR Pipeline" in body
     for name in ("app.css", "core.js", "main.js"):
         assert request(port, "GET", "/" + name)[0] == 200
 

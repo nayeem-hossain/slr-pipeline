@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-NAME = "SLR Pipeline UI"
+NAME = "SLR Pipeline"
 
 
 def launch_command() -> list[str]:

@@ -52,7 +52,7 @@ from srp.state import RunState, record_key
 from slr_desktop import importer
 from slr_desktop.jobs import JobContext, JobManager
 
-APP_NAME = "SLR Pipeline UI"
+APP_NAME = "SLR Pipeline"
 DEVELOPER = "Md Nayeem Hossain, Md Faizun Nur Islam"
 # Written into a trashed review folder: its original id and when it was deleted.
 TRASH_INFO = "trashed.json"

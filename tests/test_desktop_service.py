@@ -437,7 +437,7 @@ class TestEasyStart:
         from slr_desktop import shortcut
         monkeypatch.setattr(shortcut.sys, "platform", "darwin")
         app = shortcut.create([tmp_path])[0]
-        assert app.name == "SLR Pipeline UI.app"
+        assert app.name == "SLR Pipeline.app"
         info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
         launcher = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
         assert info["CFBundlePackageType"] == "APPL"
