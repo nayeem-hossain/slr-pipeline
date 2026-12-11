@@ -20,6 +20,7 @@ One definition, imported by both.
 """
 from __future__ import annotations
 
+import html
 import re
 
 # Matches every DOI prefix these APIs actually emit:
@@ -31,6 +32,36 @@ _DOI_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Sentence punctuation a DOI picks up when copied out of a reference list:
+# "10.1002/ett.4150." at the end of a sentence, "10.1002/ett.4150," in a list.
+_DOI_TRAILING_PUNCT = ".,;"
+_DOI_BRACKETS = {")": "(", "]": "[", "}": "{"}
+
+
+def _strip_doi_trailing(s: str) -> str:
+    """Strip citation punctuation from the end of a DOI.
+
+    Trailing periods, commas and semicolons are removed unconditionally:
+    a DOI that genuinely ends in one of those characters is vanishingly
+    rare next to a DOI copied from a reference list with the sentence
+    punctuation still attached, and the copied form 404s at Crossref,
+    branding a genuine citation fabricated (measured in the RQ1
+    citation-verification benchmark, 2026-12-11: every trailing-period
+    and trailing-comma variant failed). Closing brackets are removed
+    only while they are unbalanced, so a DOI that legitimately contains
+    a balanced parenthesised part, such as 10.1000/abc(def), keeps it,
+    while "(10.1000/abc)." copied from running text unwraps cleanly.
+    """
+    while s:
+        last = s[-1]
+        if last in _DOI_TRAILING_PUNCT:
+            s = s[:-1].rstrip()
+        elif last in _DOI_BRACKETS and s.count(_DOI_BRACKETS[last]) < s.count(last):
+            s = s[:-1].rstrip()
+        else:
+            break
+    return s
+
 
 def normalize_doi(doi) -> str:
     """Reduce any DOI form to a bare, lowercased DOI. Non-values become ""."""
@@ -39,7 +70,36 @@ def normalize_doi(doi) -> str:
     s = str(doi).strip()
     if not s or s.lower() == "nan":
         return ""
-    return _DOI_PREFIX_RE.sub("", s.lower()).strip()
+    s = _strip_doi_trailing(_DOI_PREFIX_RE.sub("", s.lower()).strip())
+    # Unwrap one layer of surrounding brackets/quotes from running text,
+    # e.g. "(10.1002/ett.4150)" or "<10.1002/ett.4150>".
+    if len(s) >= 2 and (s[0], s[-1]) in {("(", ")"), ("[", "]"), ("<", ">"),
+                                         ('"', '"'), ("'", "'")}:
+        s = s[1:-1].strip()
+    return _strip_doi_trailing(s)
+
+
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def strip_markup(title) -> str:
+    """Remove HTML markup and decode entities from a title.
+
+    Crossref registered titles carry markup such as <i>...</i> around
+    species names and <sub>...</sub> in formulae, sometimes entity-encoded
+    (&lt;i&gt;). Left in, the tag names become title tokens and depress
+    the similarity score until a genuine citation is flagged (RQ1
+    benchmark, 2026-12-11: 20 of 60 markup hard-genuine rows flagged).
+    Tags are removed with no replacement so MoSe<sub>2</sub> becomes
+    MoSe2, the form a claimed title uses; entities are decoded before
+    and after tag removal so both raw and encoded markup are caught.
+    """
+    if title is None:
+        return ""
+    s = html.unescape(str(title))
+    s = _TAG_RE.sub("", s)
+    s = html.unescape(s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def normalize_title(title) -> str:
@@ -47,8 +107,8 @@ def normalize_title(title) -> str:
     never for display. Non-values become ""."""
     if title is None:
         return ""
-    s = str(title)
-    if not s.strip() or s.strip().lower() == "nan":
+    s = strip_markup(title)
+    if not s or s.lower() == "nan":
         return ""
     s = re.sub(r"[^a-z0-9\s]", " ", s.lower())
     return re.sub(r"\s+", " ", s).strip()

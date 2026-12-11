@@ -42,7 +42,7 @@ import requests
 from rapidfuzz import fuzz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from srp.normalize import normalize_doi  # noqa: E402
+from srp.normalize import normalize_doi, strip_markup  # noqa: E402
 
 TITLE_MATCH_THRESHOLD = 85
 
@@ -59,8 +59,13 @@ def _crossref_headers() -> dict:
     return {"User-Agent": ua}
 
 
-def crossref_lookup(doi: str) -> tuple[bool, str, str]:
-    """Returns (resolved, real_title, real_authors_str).
+def crossref_lookup(doi: str) -> tuple[bool, str, str, str]:
+    """Returns (resolved, real_title, real_subtitle, real_authors_str).
+
+    The subtitle comes back separately because Crossref stores it in its
+    own field: a claimed title that includes the subtitle after a colon
+    mismatches the title field alone and a genuine citation gets flagged
+    (RQ1 benchmark, 2026-12-11). verify_one scores both forms.
 
     The DOI is URL-encoded before it enters the request path: DOIs may
     contain characters ('#', '?', spaces) that would otherwise truncate or
@@ -70,9 +75,9 @@ def crossref_lookup(doi: str) -> tuple[bool, str, str]:
     try:
         r = requests.get(url, headers=_crossref_headers(), timeout=20)
     except requests.RequestException as e:
-        return False, "", f"request error: {e}"
+        return False, "", "", f"request error: {e}"
     if r.status_code != 200:
-        return False, "", f"http {r.status_code}"
+        return False, "", "", f"http {r.status_code}"
     try:
         # The try covers r.json(), not just the request. Crossref can answer 200
         # with an HTML maintenance page, and an uncaught JSONDecodeError here used
@@ -81,10 +86,11 @@ def crossref_lookup(doi: str) -> tuple[bool, str, str]:
         # having never run.
         msg = r.json().get("message", {})
     except ValueError as e:
-        return False, "", f"non-JSON response from Crossref: {e}"
+        return False, "", "", f"non-JSON response from Crossref: {e}"
     real_title = (msg.get("title") or [""])[0]
+    real_subtitle = (msg.get("subtitle") or [""])[0]
     real_authors = "; ".join(a.get("family", "") for a in msg.get("author", []) if a.get("family"))
-    return True, real_title, real_authors
+    return True, real_title, real_subtitle, real_authors
 
 
 def verify_one(doi: str, claimed_title: str) -> dict:
@@ -99,7 +105,7 @@ def verify_one(doi: str, claimed_title: str) -> dict:
         return {"doi": doi, "claimed_title": claimed_title, "status": "SKIP",
                 "detail": "no DOI given", "title_score": ""}
 
-    resolved, real_title, real_authors = crossref_lookup(doi)
+    resolved, real_title, real_subtitle, real_authors = crossref_lookup(doi)
     if not resolved:
         return {"doi": doi, "claimed_title": claimed_title, "status": "FAIL",
                 "detail": f"DOI does not resolve on Crossref ({real_authors}) "
@@ -109,10 +115,30 @@ def verify_one(doi: str, claimed_title: str) -> dict:
     # that is merely a subset of the real title at 100 -- the same failure
     # mode dedup.py rejects token_set for. A guard against inflated citation
     # claims must not wave a truncated title through as a perfect match.
-    score = round(fuzz.token_sort_ratio(claimed_title.lower(), real_title.lower()), 1) if claimed_title else 0
+    #
+    # Markup is stripped from both sides first: Crossref titles carry
+    # <i>...</i> and entity-encoded tags whose names would otherwise count
+    # as title tokens. The claimed title is scored against the registered
+    # title and, when Crossref holds a separate subtitle, against
+    # title+subtitle as well; the better score stands and the detail
+    # records which form matched, so a subtitle-inclusive citation is not
+    # flagged for Crossref's field split.
+    claimed_clean = strip_markup(claimed_title).lower()
+    real_clean = strip_markup(real_title)
+    forms = [("title", real_clean)]
+    subtitle_clean = strip_markup(real_subtitle)
+    if subtitle_clean:
+        forms.append(("title+subtitle", f"{real_clean}: {subtitle_clean}"))
+    matched_form, matched_title, score = "title", real_clean, 0
+    for form_name, form_title in forms:
+        form_score = (round(fuzz.token_sort_ratio(claimed_clean, form_title.lower()), 1)
+                      if claimed_clean else 0)
+        if form_score > score:
+            matched_form, matched_title, score = form_name, form_title, form_score
     ok = score >= TITLE_MATCH_THRESHOLD
     return {"doi": doi, "claimed_title": claimed_title, "status": "PASS" if ok else "FAIL",
-            "detail": f'resolves to "{real_title}" (authors: {real_authors})',
+            "detail": f'resolves to "{matched_title}" '
+                      f'(matched {matched_form}; authors: {real_authors})',
             "title_score": score}
 
 

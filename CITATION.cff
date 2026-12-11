@@ -8,7 +8,7 @@ authors:
     given-names: "Md Nayeem"
   - family-names: "Islam"
     given-names: "Md Faizun Nur"
-version: "1.4.0"
+version: "1.4.1"
 date-released: "2026-12-11"
 license: "MIT"
 repository-code: "https://github.com/nayeem-hossain/slr-pipeline"

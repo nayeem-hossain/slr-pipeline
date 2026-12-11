@@ -6,6 +6,33 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-11
+
+### Fixed
+
+- **Citation verification no longer flags genuine citations over DOI
+  punctuation.** A DOI copied from a reference list often carries the
+  sentence punctuation after it (`10.1002/ett.4150.`); normalization now
+  strips trailing periods, commas and semicolons, and unwraps surrounding
+  brackets, while keeping a balanced parenthesised part inside a DOI.
+  Previously such DOIs 404ed at Crossref and the citation was reported as
+  likely fabricated. The shared DOI normalization also applies to
+  deduplication and record identity, so the same DOI written with and
+  without trailing punctuation is now one record.
+- **Markup in registered titles is stripped before matching.** Crossref
+  titles carry HTML such as `<i>...</i>` around species names and
+  `<sub>...</sub>` in formulae, sometimes entity-encoded; the tag names
+  no longer count as title tokens. Claimed titles are cleaned the same
+  way.
+- **Subtitles are matched.** Crossref stores the subtitle in a separate
+  field; a claimed title that includes it after a colon is now scored
+  against both the registered title and title+subtitle, the better score
+  stands, and the report records which form matched.
+
+All three defects were found by a 2,100-check citation-verification
+benchmark run against v1.4.0 on 2026-12-11, and the fixes were re-measured
+against the same frozen dataset.
+
 ## [1.4.0] - 2026-12-11
 
 The desktop app becomes part of slr-pipeline: one project, one package, two
