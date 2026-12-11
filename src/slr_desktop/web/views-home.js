@@ -377,6 +377,6 @@ S.views.about = async (el) => {
       h("div.row.wrap",
         h("button.btn.primary", { onclick: () => tryCall("open_url", REPO_URL) }, "Star on GitHub"),
         SHARE_TARGETS.map(([name, url]) => h("button.btn", { onclick: () => tryCall("open_url", url) }, name)),
-        h("button.btn", { onclick: () => copyText(SHARE_TEXT + " " + REPO_URL, "Link") }, "Copy link")),
+        h("button.btn", { onclick: () => copyText(REPO_URL, "Link") }, "Copy link")),
       h("p.small.faint", "Each button opens that site in your browser with a ready-made post. Nothing is posted until you press its own Post or Send button."))));
 };
