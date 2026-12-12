@@ -61,6 +61,7 @@ from srp.appraisal import (FIELD_PROFILES, INSTRUMENTS, PRIMARY_STUDY,
                             render_review_self_appraisal)
 from srp.config import ReviewConfig
 from srp.decisions import AI_REVIEWER, apply_decisions, pick_progressed, ta_proceeds_mask
+from srp.io import atomic_write_csv
 from srp.env import load_dotenv, parse_env_text, set_env_var, unset_env_var
 from srp.methods_report import (PhaseSearchRecord, SourceStrategyRow,
                                  render_search_methods, render_search_strategy_table)
@@ -1224,13 +1225,51 @@ def run_review_gate(state: RunState, cfg: ReviewConfig, prov: Provenance, phase:
                     n_to_exclude += 1
                 else:
                     n_to_include += 1
-            screening_df.to_csv(screening_path, index=False, encoding="utf-8")
+            atomic_write_csv(screening_df, screening_path)
         elif pending:
             console.print("[yellow]Flips not applied -- nothing written.[/]")
 
     if unknown:
         console.print(f"[yellow]{len(unknown)} id(s) not found in this phase and ignored: "
                        f"{', '.join(unknown)}[/]")
+
+    # Hand-screening parity with the desktop app: decisions typed into
+    # screening.csv by hand used to leave no decisions.jsonl entry at all
+    # (measured in the interface-equivalence run, 2026-12-12: GUI 57 logged,
+    # terminal hand path 0), so the audit trail depended on which interface
+    # screened the run, and a lost sheet was unrecoverable. On gate
+    # confirmation, every decided row whose decision is not already in the
+    # log is recorded now. AI-assist rows are already logged when the reply
+    # is parsed, and flips above log themselves; the (record, stage, phase,
+    # decision) key keeps re-running the gate from double-logging, while a
+    # decision changed by hand since the last gate run logs as a new entry.
+    already_logged = {
+        (d.get("record_key"), d.get("stage"), d.get("phase"), d.get("decision"))
+        for d in state.decisions()
+    }
+    for _, row in screening_df.iterrows():
+        decision = _disp(row.get("ta_decision", "")).strip().lower()
+        if decision not in ("include", "exclude", "maybe"):
+            continue
+        reviewer = _disp(row.get("reviewer", "")).strip().lower() \
+            if "reviewer" in screening_df.columns else ""
+        if reviewer == AI_REVIEWER:
+            continue
+        key = record_key(row.get("doi", ""), row.get("title", ""))
+        if (key, "ta", phase, decision) in already_logged:
+            continue
+        state.record_decision(
+            record_key=key,
+            id=_native(row.get("id")),
+            decision=decision,
+            stage="ta",
+            phase=phase,
+            reason=_disp(row.get("ta_reason", "")).strip(),
+            source="human-review",
+            title=row.get("title", ""),
+            doi=row.get("doi", ""),
+        )
+        already_logged.add((key, "ta", phase, decision))
 
     n_included_final = len(included_df) - n_to_exclude + n_to_include
     console.print(f"[green]{n_included_final}[/] studies included for phase {phase} "
@@ -1370,11 +1409,11 @@ def _ensure_merged(state: RunState, cfg: ReviewConfig, console: Console, force: 
                        "rebuilding included_final.csv[/]")
 
     merged = _merge_included_across_phases(state, cfg)
-    merged.to_csv(included_path, index=False, encoding="utf-8")
+    atomic_write_csv(merged, included_path)
 
     dedup_cols = ["id", "doi", "url", "title", "authors", "year", "venue"]
     present = [c for c in dedup_cols if c in merged.columns]
-    merged[present].to_csv(final_dedup_path, index=False, encoding="utf-8")
+    atomic_write_csv(merged[present], final_dedup_path)
 
     console.print(f"[green]Merged[/] {len(merged)} included studies across {cfg.n_phases} phase(s) "
                   f"-> {included_path.name}")
@@ -1471,7 +1510,7 @@ def _menu_full_text_screening(state: RunState, cfg: ReviewConfig, prov: Provenan
             )
             n_done += 1
 
-        merged.to_csv(included_path, index=False, encoding="utf-8")
+        atomic_write_csv(merged, included_path)
         console.print(f"[green]Recorded {n_done} full-text decision(s).[/]")
 
     final = _read_csv_safe(included_path)
@@ -1626,7 +1665,7 @@ def _menu_merge_snowball(state: RunState, cfg: ReviewConfig, prov: Provenance,
 
     common_cols = [c for c in existing.columns if c in new_rows.columns]
     combined = pd.concat([existing, new_rows[common_cols]], ignore_index=True)
-    combined.to_csv(included_path, index=False, encoding="utf-8")
+    atomic_write_csv(combined, included_path)
     console.print(f"[green]Added {len(new_rows)} citation-snowball study/studies[/] to "
                   f"included_final.csv ({n_dupe} were already present).")
     prov.log("merge_citation_snowball", n_added=len(new_rows), n_duplicate=n_dupe)
@@ -1818,7 +1857,7 @@ def _menu_review_extraction(state: RunState, cfg: ReviewConfig, prov: Provenance
 
             df.at[idx, "extraction_reviewer"] = reviewer
             df.at[idx, "extraction_date"] = date.today().isoformat()
-            df.to_csv(extraction_path, index=False, encoding="utf-8")
+            atomic_write_csv(df, extraction_path)
 
 
 def _menu_figures(state: RunState, cfg: ReviewConfig, prov: Provenance, console: Console) -> None:
@@ -1907,7 +1946,7 @@ def _menu_export_exclusions(state: RunState, cfg: ReviewConfig, prov: Provenance
 
     csv_path = state.run_dir / "excluded_full_text.csv"
     bib_path = state.run_dir / "excluded_full_text.bib"
-    excluded.to_csv(csv_path, index=False, encoding="utf-8")
+    atomic_write_csv(excluded, csv_path)
     bib_path.write_text(srp_export.to_bibtex(excluded.to_dict("records")), encoding="utf-8")
     console.print(f"[green]Wrote {len(excluded)} full-text exclusion(s)[/] to "
                   f"{csv_path.name} and {bib_path.name}")
@@ -1982,7 +2021,7 @@ def _menu_kappa(state: RunState, cfg: ReviewConfig, prov: Provenance, console: C
         console.print(table)
 
         out = state.run_dir / f"conflicts_{stage}.csv"
-        pd.DataFrame(result.conflicts).to_csv(out, index=False, encoding="utf-8")
+        atomic_write_csv(pd.DataFrame(result.conflicts), out)
         console.print(f"[green]Wrote {len(result.conflicts)} conflict(s)[/] to {out.name} "
                       f"-- resolve these by discussion or a third reviewer, and say in "
                       f"your methods how you did it.")

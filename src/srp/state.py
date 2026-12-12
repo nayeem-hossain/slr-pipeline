@@ -6,49 +6,15 @@ append-only decisions log that doubles as a cross-phase "already judged" cache.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from srp.io import atomic_write_json as _write_json_atomic
 from srp.normalize import normalize_doi, normalize_title, record_key
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _write_json_atomic(path: Path, payload) -> None:
-    """Write JSON so an interrupted save can never destroy the previous file.
-
-    state.json is rewritten on every mark_stage, i.e. many times across a
-    multi-hour run. The old code opened it "w" (truncating immediately) and then
-    streamed json.dump into it, so a Ctrl-C or crash in that window left
-    truncated JSON -- and RunState.load has no error handling, so the next resume
-    died with a JSONDecodeError and the run's entire checkpoint history was gone
-    with no recovery path.
-
-    Writing to a temp file in the same directory and then os.replace() makes the
-    swap atomic on both NTFS and POSIX: readers see either the old file or the new
-    one, never a half-written one.
-    """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        # BaseException, not Exception: a KeyboardInterrupt here must still clean
-        # up the temp file rather than litter the run directory.
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 # normalize_doi / normalize_title / record_key now live in srp/normalize.py, which

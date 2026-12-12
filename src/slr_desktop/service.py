@@ -42,6 +42,7 @@ from srp.appraisal import (FIELD_PROFILES, INSTRUMENTS, PRIMARY_STUDY, REVIEW_SE
                            compose_appraisal_disclosure, render_review_self_appraisal)
 from srp.config import SECRET_ENV_VARS, ReviewConfig
 from srp.decisions import AI_REVIEWER, apply_decisions, pick_progressed, ta_proceeds_mask
+from srp.io import atomic_write_csv
 from srp.env import load_dotenv, parse_env_text, set_env_var, unset_env_var
 from srp.methods_report import render_search_methods, render_search_strategy_table
 from srp.prisma import prisma_residuals
@@ -50,7 +51,7 @@ from srp.quality_tier import compute_quality_tier
 from srp.state import RunState, record_key
 
 from slr_desktop import importer
-from slr_desktop.jobs import JobContext, JobManager
+from slr_desktop.jobs import JobCancelled, JobContext, JobManager
 
 APP_NAME = "SLR Pipeline"
 DEVELOPER = "Md Nayeem Hossain, Md Faizun Nur Islam"
@@ -241,6 +242,36 @@ class ReviewService:
         # Keys live in the workspace's .env, exactly like the terminal app's
         # cwd/.env; they are loaded into the environment, never into a run folder.
         load_dotenv(self.env_path, override=True)
+
+    def _start_job(self, title, task, run_id):
+        """Start a background job that leaves a provenance trace however it ends.
+
+        A cancelled job used to leave no event in provenance.jsonl at all
+        (RQ3 fault runs, 2026-12-12): the log showed review creation and
+        tool version only, silent about an attempted and abandoned stage.
+        Cancellation and failure are part of the review's record, so both
+        are logged here, in the one place every job starts.
+        """
+        def wrapped(ctx):
+            try:
+                return task(ctx)
+            except JobCancelled:
+                self._log_job_event(run_id, "job_cancelled", job=title)
+                raise
+            except Exception as e:
+                self._log_job_event(run_id, "job_failed", job=title,
+                                    error=str(e) or e.__class__.__name__)
+                raise
+        return self.jobs.start(title, wrapped, run_id)
+
+    def _log_job_event(self, run_id, event, **fields):
+        try:
+            run_dir = self.runs_dir / run_id
+            if run_dir.exists():
+                Provenance(run_dir / "provenance.jsonl").log(
+                    event, interface="desktop", **fields)
+        except Exception:
+            pass  # provenance logging must never mask the job's own outcome
 
     def _guard_idle(self) -> None:
         job = self.jobs.busy()
@@ -452,7 +483,7 @@ class ReviewService:
             self._run_search_dedup_prescreen(ctx, st, c, pv, 1, st.phase_dir(1), c.search_query())
             return {"run_id": run_id}
 
-        job = self.jobs.start("Preparing the example review", task, run_id)
+        job = self._start_job("Preparing the example review", task, run_id)
         return job, run_id
 
     @staticmethod
@@ -633,7 +664,7 @@ class ReviewService:
                        outcome=outcome, n_hits=n_hits)
             return {"n_hits": n_hits}
 
-        return self.jobs.start(f"Phase {phase}: search, dedup, screening sheet", task, run_id)
+        return self._start_job(f"Phase {phase}: search, dedup, screening sheet", task, run_id)
 
     def _run_search_dedup_prescreen(self, ctx: JobContext, state, cfg, prov, phase, pdir, query,
                                     fresh_sheet: bool = False):
@@ -745,7 +776,7 @@ class ReviewService:
         rows.insert(0, "id", range(start, start + len(rows)))
         out = rows if existing.empty else pd.concat([existing, rows], ignore_index=True)
         out["year"] = pd.to_numeric(out["year"], errors="coerce").astype("Int64")
-        out.to_csv(candidates_path, index=False, encoding="utf-8")
+        atomic_write_csv(out, candidates_path)
         return len(rows)
 
     @staticmethod
@@ -759,7 +790,7 @@ class ReviewService:
             columns=cols)
         existing = tui._read_csv_safe(strategy_path)
         out = rows if existing.empty else pd.concat([existing, rows], ignore_index=True)
-        out.to_csv(strategy_path, index=False, encoding="utf-8")
+        atomic_write_csv(out, strategy_path)
 
     def _fold_imports(self, state, phase: int, pdir: Path) -> int:
         """After search.py rewrote candidates.csv and search_strategy.csv, put the
@@ -812,8 +843,9 @@ class ReviewService:
                      "n_records": len(rows), "imported_at": datetime.now().isoformat(timespec="seconds")}
             stored = tui._read_csv_safe(pdir / "imported.csv")
             keep = rows[[col for col in CANDIDATE_COLUMNS if col != "id"]]
-            (keep if stored.empty else pd.concat([stored, keep], ignore_index=True)) \
-                .to_csv(pdir / "imported.csv", index=False, encoding="utf-8")
+            atomic_write_csv(
+                keep if stored.empty else pd.concat([stored, keep], ignore_index=True),
+                pdir / "imported.csv")
             self._append_candidates(pdir / "candidates.csv", rows)
             self._append_strategy(pdir / "search_strategy.csv", [entry])
             self._imports(st, phase).append(entry)
@@ -850,7 +882,7 @@ class ReviewService:
                     f"{len(rows) - n_new} already in the review or repeated in the file.")
             return {"n_records": len(rows), "n_new": n_new, "n_duplicates": len(rows) - n_new}
 
-        return self.jobs.start(f"Phase {phase}: import {file_path.name}", task, run_id)
+        return self._start_job(f"Phase {phase}: import {file_path.name}", task, run_id)
 
     @staticmethod
     def _rescue_decisions(pdir: Path, old_sheet: pd.DataFrame) -> int:
@@ -883,7 +915,7 @@ class ReviewService:
                     sheet.at[target[0], col] = tui._disp(old.get(col, ""))
                 moved += 1
         if moved:
-            sheet.to_csv(sheet_path, index=False, encoding="utf-8")
+            atomic_write_csv(sheet, sheet_path)
         return moved
 
     # --- reading aids for screening: highlighted words, one-click reasons ---
@@ -964,7 +996,7 @@ class ReviewService:
         df.at[idx, f"{col}_reason"] = (reason or "").strip()
         if sheet != "ft":
             df.at[idx, "reviewer"] = (reviewer or "").strip()
-        df.to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(df, path)
         row = df.loc[idx]
         state.record_decision(
             record_key=record_key(row.get("doi", ""), row.get("title", "")),
@@ -1039,7 +1071,7 @@ class ReviewService:
         df.at[idx, "ta_decision"] = decision
         df.at[idx, "ta_reason"] = (reason or "").strip()
         df.at[idx, "reviewer"] = cfg.reviewer or "human-review"
-        df.to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(df, path)
         row = df.loc[idx]
         state.record_decision(record_key=record_key(row.get("doi", ""), row.get("title", "")),
                               id=tui._native(row.get("id")), decision=decision, stage="ta",
@@ -1231,7 +1263,7 @@ class ReviewService:
             else:
                 n_inc += 1
         if n_exc or n_inc:
-            df.to_csv(path, index=False, encoding="utf-8")
+            atomic_write_csv(df, path)
 
         n_included = int(inc_mask.sum()) - n_exc + n_inc
         n_undecided = int(_blank_mask(df["ta_decision"]).sum())
@@ -1325,10 +1357,10 @@ class ReviewService:
             merged = pd.concat([merged, snow[common]], ignore_index=True)
             changed = True
         if changed:
-            merged.to_csv(path, index=False, encoding="utf-8")
+            atomic_write_csv(merged, path)
             dedup_cols = [c for c in ("id", "doi", "url", "title", "authors", "year", "venue")
                           if c in merged.columns]
-            merged[dedup_cols].to_csv(state.run_dir / "final_dedup.csv", index=False, encoding="utf-8")
+            atomic_write_csv(merged[dedup_cols], state.run_dir / "final_dedup.csv")
         return merged
 
     def merge(self, run_id: str) -> dict:
@@ -1374,7 +1406,7 @@ class ReviewService:
         idx = matches[0]
         df.at[idx, "ft_decision"] = decision
         df.at[idx, "ft_reason"] = (reason or "").strip()
-        df.to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(df, path)
         row = df.loc[idx]
         state.record_decision(record_key=record_key(row.get("doi", ""), row.get("title", "")),
                               id=tui._native(row.get("id")), decision=decision, stage="ft",
@@ -1446,7 +1478,7 @@ class ReviewService:
             ctx.log(f"{n_ok} downloaded, {n_manual} need manual retrieval. Zero downloads usually "
                     f"means the set is mostly closed-access, not a failure.")
             return {"n_downloaded": n_ok, "n_manual": n_manual}
-        return self.jobs.start("Download PDFs", task, run_id)
+        return self._start_job("Download PDFs", task, run_id)
 
     def start_verify(self, run_id: str):
         def task(ctx):
@@ -1467,7 +1499,7 @@ class ReviewService:
             n_failed = int(res["status"].astype(str).str.strip().str.upper().eq("FAIL").sum())
             prov.log("citation_verification", status="ran", n_checked=len(res), n_failed=n_failed)
             return {"n_checked": len(res), "n_failed": n_failed}
-        return self.jobs.start("Verify citations", task, run_id)
+        return self._start_job("Verify citations", task, run_id)
 
     def verification_results(self, run_id: str) -> list[dict]:
         state, _, _ = self._load(run_id)
@@ -1492,7 +1524,7 @@ class ReviewService:
             n = len(tui._read_csv_safe(rd / "extraction.csv"))
             prov.log("build_extraction_sheet", n_rows=n, n_rows_carried_over=n_kept)
             return {"n_rows": n, "n_kept": n_kept}
-        return self.jobs.start("Build extraction sheet", task, run_id)
+        return self._start_job("Build extraction sheet", task, run_id)
 
     @staticmethod
     def _carry_extraction(path: Path, previous: pd.DataFrame) -> int:
@@ -1519,7 +1551,7 @@ class ReviewService:
                     touched = True
             kept += touched
         if kept:
-            fresh.to_csv(path, index=False, encoding="utf-8")
+            atomic_write_csv(fresh, path)
         return kept
 
     def figures_check(self, run_id: str) -> dict:
@@ -1551,7 +1583,7 @@ class ReviewService:
                 raise ServiceError("Figure generation did not finish.")
             prov.log("figures_generated", counts=counts, unbalanced_warnings=warnings)
             return {}
-        return self.jobs.start("Generate figures", task, run_id)
+        return self._start_job("Generate figures", task, run_id)
 
     def figures(self, run_id: str) -> list[dict]:
         state, _, _ = self._load(run_id)
@@ -1597,7 +1629,7 @@ class ReviewService:
             n_unique = len(tui._read_csv_safe(dedup))
             prov.log("citation_snowball", direction=direction, n_found=n_found, n_unique=n_unique)
             return {"n_found": n_found, "n_unique": n_unique}
-        return self.jobs.start("Citation snowballing", task, run_id)
+        return self._start_job("Citation snowballing", task, run_id)
 
     def merge_snowball(self, run_id: str) -> dict:
         self._guard_idle()
@@ -1624,7 +1656,7 @@ class ReviewService:
         if new_rows.empty:
             return {"n_added": 0, "n_duplicate": n_dupe}
         common = [c for c in existing.columns if c in new_rows.columns]
-        pd.concat([existing, new_rows[common]], ignore_index=True).to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(pd.concat([existing, new_rows[common]], ignore_index=True), path)
         prov.log("merge_citation_snowball", n_added=len(new_rows), n_duplicate=n_dupe)
         return {"n_added": len(new_rows), "n_duplicate": n_dupe}
 
@@ -1660,7 +1692,7 @@ class ReviewService:
         df.at[idx, "ta_decision"] = decision
         df.at[idx, "ta_reason"] = (reason or "").strip()
         df.at[idx, "reviewer"] = cfg.reviewer or "human-review"
-        df.to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(df, path)
         row = df.loc[idx]
         # phase 0 + source "snowball" keeps these apart from the search phases' decisions
         state.record_decision(record_key=record_key(row.get("doi", ""), row.get("title", "")),
@@ -1730,7 +1762,7 @@ class ReviewService:
                      r=r, a=a, t=t, c=c)
         df.at[idx, "extraction_reviewer"] = reviewer
         df.at[idx, "extraction_date"] = date.today().isoformat()
-        df.to_csv(path, index=False, encoding="utf-8")
+        atomic_write_csv(df, path)
         return {"changed": True, "note": note, "row": self._ext_row(df, idx)}
 
     @staticmethod
@@ -1772,7 +1804,7 @@ class ReviewService:
         exc = df[df["ft_decision"].astype(str).str.strip().str.lower().eq("exclude")]
         if exc.empty:
             raise ServiceError("No full-text exclusions recorded.")
-        exc.to_csv(state.run_dir / "excluded_full_text.csv", index=False, encoding="utf-8")
+        atomic_write_csv(exc, state.run_dir / "excluded_full_text.csv")
         (state.run_dir / "excluded_full_text.bib").write_text(
             srp_export.to_bibtex(exc.to_dict("records")), encoding="utf-8")
         missing = int(_blank_mask(exc["ft_reason"]).sum()) if "ft_reason" in exc.columns else len(exc)
@@ -1837,7 +1869,7 @@ class ReviewService:
         conflicts_path = ""
         if res.conflicts:
             out = state.run_dir / f"conflicts_{stage}.csv"
-            pd.DataFrame(res.conflicts).to_csv(out, index=False, encoding="utf-8")
+            atomic_write_csv(pd.DataFrame(res.conflicts), out)
             conflicts_path = str(out)
         prov.log("inter_rater_agreement", stage=stage, n_compared=res.n_compared, n_agreed=res.n_agreed,
                  kappa=res.kappa, percent_agreement=res.percent_agreement,

@@ -6,6 +6,60 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-12
+
+### Changed
+
+- **Licence: AGPL-3.0 from this version onward.** Versions up to and
+  including 1.4.1 were released under the MIT License and remain
+  available under those terms. From 1.5.0, the code is licensed under
+  the GNU Affero General Public License version 3 (LICENSE.txt, both
+  copyright holders). Documentation remains CC BY 4.0. A brand policy
+  (BRAND.md) now states that the slr-pipeline name and logo are the
+  authors' marks and forks must rebrand; no registered trademark is
+  claimed.
+
+### Fixed
+
+All six fixes below come from the RQ2/RQ3/RQ4 evaluation benchmarks run
+against v1.4.1 on 2026-12-12, and were re-measured against the same
+frozen datasets before release.
+
+- **Deduplication scales to production-size corpora.** The all-pairs
+  loop with per-pair pandas indexing was quadratic: 881 seconds at
+  10,000 records, a projected 19.6 hours at 94,178. Candidate pairs are
+  now found by author-surname blocking (exact: a merge already required
+  a shared surname), exact-title representatives are compared once, and
+  large corpora use rare-title-token signature blocks with rapidfuzz
+  cdist pair discovery. Measured on the same synthetic corpora:
+  10,000 records in about 5 seconds and 94,178 records in about
+  96 seconds, with flagged duplicates matching planted truth.
+- **Subtitle-dropped titles merge.** When one index drops the subtitle
+  after the colon, the record now also compares against the pre-colon
+  main title (main-versus-main is never compared, so two papers sharing
+  a main title with different subtitles still stay separate). On the
+  frozen RQ2 benchmark, subtitle-variant detection rose from 1 of 45
+  to 43 of 45, test F1 from 0.831 to 0.925, with no new false merges.
+- **A crash can no longer truncate the screening sheet.** The sheet
+  (and every other CSV the pipeline writes) is now written to a
+  temporary file and renamed atomically, the protection state.json
+  already had. Killing sheet regeneration mid-write previously left a
+  0-byte file and destroyed every recorded decision.
+- **Hand screening in the terminal app reaches the audit log.**
+  Decisions typed into screening.csv by hand are recorded in
+  decisions.jsonl when the review gate confirms them, matching the
+  desktop app; previously the terminal hand path logged none.
+  Re-running the gate does not double-log.
+- **One malformed source record cannot lose a whole search.** A
+  structurally malformed record (for example an OpenAlex authorship
+  entry with no author object) previously crashed the search with no
+  candidates file and no search-strategy log. Record-shape failures are
+  now per-source: the source is logged as failed in the strategy log
+  and the remaining sources still run.
+- **Cancelled and failed desktop jobs leave a provenance event.**
+  job_cancelled and job_failed are written to provenance.jsonl;
+  previously a cancelled job left no trace in the record.
+
 ## [1.4.1] - 2026-12-11
 
 ### Fixed

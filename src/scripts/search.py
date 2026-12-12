@@ -83,6 +83,7 @@ import requests
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
+from srp.io import atomic_write_csv  # noqa: E402
 from srp.env import load_dotenv
 
 USER_AGENT_TEMPLATE = "slr-pipeline/1.0 (mailto:{mailto})"
@@ -314,7 +315,14 @@ def search_openalex(query: str, year_from: int, year_to: int, mailto: str,
             out.append(Candidate(
                 source="openalex",
                 title=w.get("title") or "",
-                authors="; ".join(a["author"]["display_name"] for a in w.get("authorships", [])),
+                # An authorship entry with no author object used to raise
+                # KeyError and lose the whole search (RQ3 fault runs,
+                # 2026-12-12). Skip the unparseable author, keep the record.
+                authors="; ".join(
+                    name for a in w.get("authorships", []) or []
+                    if isinstance(a, dict)
+                    for name in [((a.get("author") or {}).get("display_name") or "")]
+                    if name),
                 year=w.get("publication_year"),
                 venue=((w.get("primary_location") or {}).get("source") or {}).get("display_name") or "",
                 doi=(w.get("doi") or "").replace("https://doi.org/", ""),
@@ -1230,6 +1238,19 @@ def main():
             report.status, report.detail = "failed", f"malformed XML: {redact(str(e))}"
             print(f"  {name}: FAILED (malformed XML response: {redact(str(e))}) -- "
                    f"skipping this source", file=sys.stderr)
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+            # Record-shape failure: one structurally malformed record from a
+            # source used to crash the whole search with an uncaught
+            # KeyError -- no candidates file, no search-strategy log, later
+            # sources never queried (RQ3 fault runs, 2026-12-12). HTTP-level
+            # failures were already per-source; record-shape failures now
+            # are too. The source is logged as failed in the strategy log
+            # and the remaining sources still run.
+            failed.append(name)
+            detail = f"malformed record: {type(e).__name__}: {redact(str(e))}"
+            report.status, report.detail = "failed", detail
+            print(f"  {name}: FAILED ({detail}) -- skipping this source",
+                   file=sys.stderr)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1238,8 +1259,9 @@ def main():
     strategy_path = Path(args.strategy_log) if args.strategy_log \
         else out_path.with_name(out_path.stem + "_search_strategy.csv")
     strategy_rows = [asdict(reports[name]) for name in requested]
-    pd.DataFrame(strategy_rows, columns=[f.name for f in fields(SourceReport)]) \
-        .to_csv(strategy_path, index=False, encoding="utf-8")
+    atomic_write_csv(
+        pd.DataFrame(strategy_rows, columns=[f.name for f in fields(SourceReport)]),
+        strategy_path)
 
     truncated = [r for r in (reports[n] for n in requested) if r.truncated]
     if truncated:
@@ -1266,7 +1288,7 @@ def main():
         # extraction.csv). pandas' nullable Int64 holds missing values without
         # forcing floats -- <NA> for an unknown year, a plain integer otherwise.
         df["year"] = df["year"].astype("Int64")
-    df.to_csv(out_path, index=False, encoding="utf-8")
+    atomic_write_csv(df, out_path)
     print(f"wrote {len(df)} candidate records to {out_path}")
 
     # Exit non-zero when EVERY source we actually tried failed. Previously this

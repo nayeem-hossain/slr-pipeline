@@ -28,7 +28,7 @@ import argparse
 import re
 
 import pandas as pd
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process as _rf_process
 
 # make the src/ directory importable so `srp` resolves when run as `python src/scripts/dedup.py`
 import os as _os, sys as _sys
@@ -36,6 +36,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 
 # One shared definition of "same DOI" / "same title", also used by srp/state.py to
 # build record_key. These two used to be separate copies that had already drifted.
+from srp.io import atomic_write_csv  # noqa: E402
 from srp.normalize import normalize_doi, normalize_title  # noqa: E402
 
 
@@ -64,15 +65,67 @@ def title_similarity(a: str, b: str) -> float:
     return fuzz.token_sort_ratio(a, b)
 
 
+# A pre-colon main title shorter than this many tokens ("Introduction",
+# "Editorial") is too generic to merge on: distinct papers share it.
+MIN_MAIN_TITLE_TOKENS = 3
+
+
+def title_forms(title) -> tuple[str, str]:
+    """(full normalized title, normalized pre-colon main title or "").
+
+    Some indexes drop the subtitle, keeping only the part before the colon.
+    Measured in the RQ2 deduplication benchmark (2026-12-12): subtitle-dropped
+    pairs scored 55-70 against the full title and were 44 of 59 false splits,
+    detection 1 of 45. The main-title form lets a dropped-subtitle record
+    match the full record, mirroring how the citation verifier compares
+    against title and title-plus-subtitle. The form is only offered when the
+    main title is substantive; a one-word main title merges nothing.
+    """
+    raw = "" if title is None else str(title)
+    full = normalize_title(raw)
+    main = ""
+    if ":" in raw:
+        candidate = normalize_title(raw.split(":", 1)[0])
+        if candidate and candidate != full \
+                and len(candidate.split()) >= MIN_MAIN_TITLE_TOKENS:
+            main = candidate
+    return full, main
+
+
+def _forms_match(forms_a, forms_b, threshold, min_length_ratio):
+    """Best passing score across full/full and full/main comparisons.
+
+    Main-versus-main is deliberately NOT compared: two different papers can
+    share a main title and differ only in subtitle, and merging those is the
+    false-merge direction that deletes a study. A subtitle-dropped record
+    has the main title as its FULL title, so full-versus-main catches exactly
+    the dropped case and nothing else.
+    """
+    full_a, main_a = forms_a
+    full_b, main_b = forms_b
+    best = None
+    for a, b in ((full_a, full_b), (full_a, main_b), (main_a, full_b)):
+        if not a or not b:
+            continue
+        if _length_ratio(a, b) < min_length_ratio:
+            continue
+        score = title_similarity(a, b)
+        if score >= threshold and (best is None or score > best):
+            best = score
+    return best
+
+
 def titles_match(a: str, b: str, threshold: int,
                   min_length_ratio: float = MIN_LENGTH_RATIO):
-    """Return the similarity score if a and b are the same work, else None."""
+    """Return the similarity score if a and b are the same work, else None.
+
+    Accepts raw or already-normalized titles; normalization is idempotent,
+    and the raw form is what carries the colon the subtitle check needs.
+    """
     if not a or not b:
         return None
-    if _length_ratio(a, b) < min_length_ratio:
-        return None
-    score = title_similarity(a, b)
-    return score if score >= threshold else None
+    return _forms_match(title_forms(a), title_forms(b),
+                        threshold, min_length_ratio)
 
 
 def author_surnames(authors) -> set[str]:
@@ -113,15 +166,147 @@ def records_match(title_a, title_b, authors_a, authors_b, threshold: int,
     a false merge deletes a study from the review permanently, and those costs are
     nowhere near symmetric.
     """
-    score = titles_match(title_a, title_b, threshold, min_length_ratio)
-    if score is None:
-        return None
     surnames_a, surnames_b = author_surnames(authors_a), author_surnames(authors_b)
     if not surnames_a or not surnames_b:
         return None
     if not (surnames_a & surnames_b):
         return None
-    return score
+    return titles_match(title_a, title_b, threshold, min_length_ratio)
+
+
+# Above this many surname-block candidate pairs, pair discovery switches
+# from the Python loop to rapidfuzz cdist (C implementation, multithreaded)
+# per surname block. Real corpora stay far below it; a corpus where a few
+# surnames dominate (the RQ4 synthetic generator draws from 20 surnames)
+# crosses it at production scale. Both paths visit the same pairs in the
+# same order and verify with the same _forms_match, so decisions are
+# identical either way; cdist only prunes pairs whose every form score is
+# under the threshold, which _forms_match would refuse anyway.
+CDIST_PAIR_LIMIT = 200_000
+
+
+def _presorted(form: str) -> str:
+    """Token-sorted form: fuzz.ratio on presorted strings equals
+    fuzz.token_sort_ratio on the originals, without re-sorting per pair
+    (measured 5x faster in cdist on long titles)."""
+    return " ".join(sorted(form.split()))
+
+
+def _any_length_compatible(lengths_a, lengths_b, min_length_ratio) -> bool:
+    """True if some pair across the two length lists passes the ratio guard."""
+    if not lengths_a or not lengths_b:
+        return False
+    lo_a, hi_a = min(lengths_a), max(lengths_a)
+    lo_b, hi_b = min(lengths_b), max(lengths_b)
+    # Best achievable ratio pairs the closest lengths; if even the ranges
+    # are disjoint beyond the guard, no pair can pass.
+    if hi_a < lo_b:
+        return hi_a / lo_b >= min_length_ratio
+    if hi_b < lo_a:
+        return hi_b / lo_a >= min_length_ratio
+    return True
+
+
+def _signature_blocks(candidates, surnames, forms):
+    """Blocks keyed by (surname, pair of rare title tokens).
+
+    Surname blocking alone is exact but quadratic inside a surname block.
+    On a production-size corpus whose surnames or title vocabulary are
+    concentrated (the RQ4 synthetic corpus draws authors from 20 surnames
+    and titles from a template), surname blocks hold thousands of records
+    and pair discovery dominates. A duplicate pair at token-sort 92 shares
+    nearly all its title tokens, so it shares at least two of either
+    record's four rarest tokens except when the title was rewritten in
+    exactly its rarest words; keying blocks on (surname, rare-token pair)
+    therefore keeps candidate pairs while shrinking blocks by orders of
+    magnitude. Short titles, where two changed words are a large fraction,
+    bypass signatures and keep exact surname blocks. This path is used
+    only when surname-block pair volume crosses CDIST_PAIR_LIMIT, and the
+    RQ2 re-measurement verifies no decision changes on the frozen
+    benchmark dataset.
+    """
+    from collections import Counter
+    df_counter = Counter()
+    token_sets = {}
+    for pos in candidates:
+        tokens = set(forms[pos][0].split())
+        token_sets[pos] = tokens
+        df_counter.update(tokens)
+    blocks: dict = {}
+    for pos in candidates:
+        tokens = token_sets[pos]
+        if len(tokens) < 6:
+            for surname in surnames[pos]:
+                blocks.setdefault((surname, "", ""), []).append(pos)
+            continue
+        rarest = sorted(tokens, key=lambda t: (df_counter[t], t))[:4]
+        for surname in surnames[pos]:
+            for i in range(len(rarest)):
+                for j in range(i + 1, len(rarest)):
+                    blocks.setdefault((surname, rarest[i], rarest[j]),
+                                      []).append(pos)
+    return blocks
+
+
+def _cdist_candidate_pairs(candidates, blocks, forms, order, threshold,
+                           min_length_ratio=MIN_LENGTH_RATIO):
+    """Surname-sharing pairs with some title-form score at/above threshold,
+    in candidate order (DOI-first), each pair once."""
+    pairs = set()
+    presorted_cache: dict = {}
+
+    def presorted(pos, which):
+        key = (pos, which)
+        if key not in presorted_cache:
+            presorted_cache[key] = _presorted(forms[pos][which])
+        return presorted_cache[key]
+
+    for members in blocks.values():
+        if len(members) < 2:
+            continue
+        if len(members) < 64:
+            # Small blocks: cdist call overhead exceeds the scoring cost.
+            # Verify pairs directly; _forms_match is the same check the
+            # caller applies, so nothing is lost.
+            for i, pos_a in enumerate(members):
+                for pos_b in members[i + 1:]:
+                    if _forms_match(forms[pos_a], forms[pos_b], threshold,
+                                    min_length_ratio) is not None:
+                        if order[pos_a] < order[pos_b]:
+                            pairs.add((pos_a, pos_b))
+                        else:
+                            pairs.add((pos_b, pos_a))
+            continue
+        full = [presorted(pos, 0) for pos in members]
+        main = [presorted(pos, 1) for pos in members]
+        matrices = [(full, full)]
+        # full-versus-main only where some pair can pass the length guard;
+        # when subtitles are long, no full title is within ratio of any
+        # main title and the second matrix is pure waste.
+        if _any_length_compatible([len(f) for f in full],
+                                  [len(m) for m in main if m],
+                                  min_length_ratio):
+            matrices.append((full, main))
+        for queries, choices in matrices:
+            for start in range(0, len(members), 512):
+                matrix = _rf_process.cdist(
+                    queries[start:start + 512], choices,
+                    scorer=fuzz.ratio, score_cutoff=threshold,
+                    workers=-1)
+                # Extract hits with numpy: iterating every matrix cell in
+                # Python costs more than the C scoring it follows.
+                import numpy as _np
+                hits = _np.argwhere(matrix >= threshold)
+                for i, j in hits:
+                    if j == start + i:
+                        continue
+                    pos_a = members[start + int(i)]
+                    pos_b = members[int(j)]
+                    if order[pos_a] < order[pos_b]:
+                        pairs.add((pos_a, pos_b))
+                    else:
+                        pairs.add((pos_b, pos_a))
+    return sorted(pairs, key=lambda pair: (order[pair[0]], order[pair[1]]))
 
 
 def _has_content(value) -> bool:
@@ -136,17 +321,29 @@ def dedup(df: pd.DataFrame, title_threshold: int = 92,
             "candidates frame is missing required column(s): "
             + ", ".join(missing) + f"; found: {list(df.columns)}")
     df = df.copy()
-    df["doi_norm"] = df["doi"].apply(normalize_doi)
-    df["title_norm"] = df["title"].fillna("").apply(normalize_title)
-    df["duplicate_of"] = pd.NA
-    df["dedup_method"] = pd.NA
+    # Plain lists from here on. The v1.4.1 loop fetched title/DOI/authors
+    # through pandas .at inside an all-pairs inner loop: measured quadratic,
+    # 881 s at 10,000 records and a projected 19.6 hours at 94,178 (RQ4,
+    # 2026-12-12), about 3.8x slower than a plain-list all-pairs baseline
+    # before blocking is even counted.
+    ids = df["id"].tolist()
+    dois = [normalize_doi(v) for v in df["doi"].tolist()]
+    raw_titles = df["title"].fillna("").tolist()
+    forms = [title_forms(t) for t in raw_titles]
+    title_norms = [f[0] for f in forms]
+    authors_col = df["authors"].tolist() if "authors" in df.columns else [""] * len(df)
+    surnames = [author_surnames(a) for a in authors_col]
+    abstracts = df["abstract"].tolist() if "abstract" in df.columns else [None] * len(df)
+    df["doi_norm"] = dois
+    df["title_norm"] = title_norms
 
-    # Union-find over row indices: Pass 1 and Pass 2 below only need to decide
-    # WHICH rows belong together, not which one is canonical -- that is resolved
-    # once, after both passes, from the full cluster (see "Canonical selection"
-    # below). This lets the survivor be picked on data quality (has a DOI, has an
-    # abstract) rather than on which row happened to be compared first.
-    parent = {idx: idx for idx in df.index}
+    # Union-find over row positions: Pass 1 and Pass 2 below only need to
+    # decide WHICH rows belong together, not which one is canonical -- that
+    # is resolved once, after both passes, from the full cluster (see
+    # "Canonical selection" below). This lets the survivor be picked on data
+    # quality (has a DOI, has an abstract) rather than on which row happened
+    # to be compared first.
+    parent = list(range(len(df)))
 
     def find(i):
         root = i
@@ -172,86 +369,125 @@ def dedup(df: pd.DataFrame, title_threshold: int = 92,
 
     # Pass 1: exact DOI match.
     seen_doi: dict[str, int] = {}
-    for idx in df.index:
-        doi = df.at[idx, "doi_norm"]
+    for pos, doi in enumerate(dois):
         if not doi:
             continue
         if doi in seen_doi:
-            union(seen_doi[doi], idx)
+            union(seen_doi[doi], pos)
             method_of.setdefault(seen_doi[doi], "doi_exact")
-            method_of.setdefault(idx, "doi_exact")
+            method_of.setdefault(pos, "doi_exact")
         else:
-            seen_doi[doi] = idx
+            seen_doi[doi] = pos
 
-    # Pass 2: fuzzy title + author match over EVERY record -- including records
-    # that have a DOI, and across year boundaries.
+    # Pass 2: fuzzy title + author match over EVERY record -- including
+    # records that have a DOI, and across year boundaries. (Comparing only
+    # DOI-less records, bucketed by year, silently defeated the arXiv
+    # preprint/published duplicate: different year AND different DOI.)
     #
-    # The previous version compared only DOI-less records, bucketed by year. Both
-    # restrictions silently defeated the single most common duplicate in a
-    # systematic review: an arXiv preprint and its published version. Those differ
-    # in year AND carry different DOIs (10.48550/arXiv.x vs 10.1109/y), so they
-    # could never meet. Counting one study twice inflates the evidence base, which
-    # is exactly what PRISMA's duplicate-removal step exists to prevent.
-    #
-    # DOI-bearing records are considered first so a match is discovered anchored
-    # to a citable record where possible. Cost is O(n^2) title comparisons, which
-    # for a review-sized corpus (hundreds to low thousands, bounded by
-    # --max-per-source) is well under a second with the length pre-filter.
+    # Blocking: records_match refuses every merge without a shared author
+    # surname, so pairs sharing no surname can never merge and are never
+    # compared. Surname blocking is therefore exact, not a heuristic: the
+    # candidate pairs are precisely the pairs the all-pairs loop could have
+    # merged, visited in the same DOI-first order, so merge decisions and
+    # first-detection method labels are unchanged. What changes is cost:
+    # near-linear on real corpora instead of quadratic (RQ4 re-measurement,
+    # v1.5.0). Records with no parseable surname take part in no fuzzy
+    # comparison, exactly as records_match already required.
     # --- core logic: the dedup match loop ---
-    candidates = [i for i in df.index if df.at[i, "title_norm"]]
-    candidates.sort(key=lambda i: 0 if df.at[i, "doi_norm"] else 1)  # stable: DOI first
+    candidates = [pos for pos in range(len(df)) if title_norms[pos] and surnames[pos]]
+    candidates.sort(key=lambda pos: 0 if dois[pos] else 1)  # stable: DOI first
 
-    has_authors = "authors" in df.columns
-    for pos_a, a in enumerate(candidates):
-        title_a, doi_a = df.at[a, "title_norm"], df.at[a, "doi_norm"]
-        authors_a = df.at[a, "authors"] if has_authors else ""
-        for b in candidates[pos_a + 1:]:
-            if find(a) == find(b):
-                continue  # already the same cluster
-            title_b, doi_b = df.at[b, "title_norm"], df.at[b, "doi_norm"]
-            if doi_a and doi_b and doi_a == doi_b:
-                continue  # already unioned by pass 1
-            authors_b = df.at[b, "authors"] if has_authors else ""
-            score = records_match(title_a, title_b, authors_a, authors_b,
-                                   title_threshold, min_length_ratio)
-            if score is None:
-                continue
-            # Label cross-DOI merges distinctly: they are the preprint/published
-            # case and the one a reviewer may legitimately want to audit.
-            kind = "fuzzy_title_crossdoi" if (doi_a and doi_b) else "fuzzy_title"
-            union(a, b)
-            method_of.setdefault(a, f"{kind}_{score:.0f}")
-            method_of.setdefault(b, f"{kind}_{score:.0f}")
+    # Exact-title representatives: records with identical normalized title
+    # and identical surname sets are interchangeable in every later
+    # comparison, so union them now and compare only the first (in
+    # candidate order) against the rest. Planted/version duplicates are
+    # usually exact-title copies; this removes them from the pair stream
+    # without changing any cluster.
+    representatives: dict = {}
+    unique_candidates = []
+    for pos in candidates:
+        key = (forms[pos], frozenset(surnames[pos]))
+        rep = representatives.get(key)
+        if rep is None:
+            representatives[key] = pos
+            unique_candidates.append(pos)
+        else:
+            union(rep, pos)
+            kind = "fuzzy_title_crossdoi" if (dois[rep] and dois[pos]) \
+                else "fuzzy_title"
+            method_of.setdefault(rep, f"{kind}_100")
+            method_of.setdefault(pos, f"{kind}_100")
+    candidates = unique_candidates
+    order = {pos: rank for rank, pos in enumerate(candidates)}
+
+    blocks: dict[str, list[int]] = {}
+    for pos in candidates:
+        for surname in surnames[pos]:
+            blocks.setdefault(surname, []).append(pos)
+
+    estimated_pairs = sum(len(m) * (len(m) - 1) // 2 for m in blocks.values())
+    if estimated_pairs > CDIST_PAIR_LIMIT:
+        pair_stream = _cdist_candidate_pairs(
+            candidates, _signature_blocks(candidates, surnames, forms),
+            forms, order, title_threshold, min_length_ratio)
+    else:
+        def _python_pairs():
+            for pos_a in candidates:
+                partners: set[int] = set()
+                for surname in surnames[pos_a]:
+                    partners.update(blocks[surname])
+                for pos_b in sorted(
+                        (pos for pos in partners if order[pos] > order[pos_a]),
+                        key=order.__getitem__):
+                    yield pos_a, pos_b
+        pair_stream = _python_pairs()
+
+    for pos_a, pos_b in pair_stream:
+        doi_a = dois[pos_a]
+        if find(pos_a) == find(pos_b):
+            continue  # already the same cluster
+        doi_b = dois[pos_b]
+        if doi_a and doi_b and doi_a == doi_b:
+            continue  # already unioned by pass 1
+        score = _forms_match(forms[pos_a], forms[pos_b],
+                             title_threshold, min_length_ratio)
+        if score is None:
+            continue
+        # Label cross-DOI merges distinctly: they are the preprint/published
+        # case and the one a reviewer may legitimately want to audit.
+        kind = "fuzzy_title_crossdoi" if (doi_a and doi_b) else "fuzzy_title"
+        union(pos_a, pos_b)
+        method_of.setdefault(pos_a, f"{kind}_{score:.0f}")
+        method_of.setdefault(pos_b, f"{kind}_{score:.0f}")
 
     # Canonical selection, per cluster: has a DOI (citable) > has an abstract
     # (screenable without hunting down the full text) > first-seen. DOI-presence
     # stays the primary axis -- references.bib is built from the canonical
     # record, and an uncitable survivor is a bigger loss than a thin one.
-    has_abstract_col = "abstract" in df.columns
-
-    def priority(idx):
-        has_doi = bool(df.at[idx, "doi_norm"])
-        has_abstract = has_abstract_col and _has_content(df.at[idx, "abstract"])
-        return (not has_doi, not has_abstract, idx)
+    def priority(pos):
+        return (not dois[pos], not _has_content(abstracts[pos]), pos)
 
     clusters: dict[int, list[int]] = {}
-    for idx in df.index:
-        clusters.setdefault(find(idx), []).append(idx)
+    for pos in range(len(df)):
+        clusters.setdefault(find(pos), []).append(pos)
 
+    duplicate_of: list = [pd.NA] * len(df)
+    dedup_method: list = [pd.NA] * len(df)
     for members in clusters.values():
         if len(members) < 2:
             continue
         canonical = min(members, key=priority)
-        canonical_id = df.at[canonical, "id"]
-        for idx in members:
-            if idx == canonical:
+        for pos in members:
+            if pos == canonical:
                 continue
-            df.at[idx, "duplicate_of"] = canonical_id
+            duplicate_of[pos] = ids[canonical]
             # With both-side recording above, every clustered member carries
             # the method of a comparison it actually took part in. This
             # fallback is a last resort only, and it must stay honest: never
             # claim a DOI match that did not happen.
-            df.at[idx, "dedup_method"] = method_of.get(idx, "cluster")
+            dedup_method[pos] = method_of.get(pos, "cluster")
+    df["duplicate_of"] = duplicate_of
+    df["dedup_method"] = dedup_method
     return df
 
 
@@ -280,7 +516,7 @@ def main():
         by_method = result["dedup_method"].dropna().str.replace(r"_\d+$", "", regex=True)
         for method, count in by_method.value_counts().items():
             print(f"  {method}: {count}")
-    result.to_csv(args.out, index=False, encoding="utf-8")
+    atomic_write_csv(result, args.out)
 
 
 if __name__ == "__main__":

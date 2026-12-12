@@ -475,7 +475,8 @@ slr-pipeline/
 ├── requirements.lock           # exact pins -- use these for a review you'll publish
 ├── .env.example
 ├── CITATION.cff                # citation metadata for the software
-├── LICENSE.txt                 # MIT -- applies to the code (everything under src/)
+├── LICENSE.txt                 # AGPL-3.0 -- applies to the code (everything under src/)
+├── BRAND.md                    # name/logo policy: forks must rebrand
 ├── NOTICE                      # origin of the desktop app, and which files belong to which part
 ├── LICENSE-docs                # CC-BY-4.0 -- applies to README.md, docs/, examples/README.md
 └── .gitignore                  # ignores output/, pdfs/, runs/ -- a real run's working files
@@ -536,7 +537,12 @@ This repository's licensing is split by content type:
 
 - **Code** (everything under `src/`: `slr.py`, `src/srp/`, every script under
   `src/scripts/`, and the desktop app in `src/slr_desktop/`) is licensed under
-  the **MIT License** -- see [`LICENSE.txt`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/LICENSE.txt).
+  the **GNU Affero General Public License version 3 (AGPL-3.0)** -- see
+  [`LICENSE.txt`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/LICENSE.txt).
+  Versions up to and including 1.4.1 were released under the MIT License and
+  remain available under those terms; 1.5.0 onward is AGPL-3.0. The project
+  name and logo are covered separately by [`BRAND.md`](BRAND.md): forks must
+  rebrand.
 - **Documentation** (this README, `docs/` and `examples/README.md`) is licensed
   under **Creative Commons Attribution 4.0 International (CC-BY-4.0)** -- see
   [`LICENSE-docs`](https://github.com/nayeem-hossain/slr-pipeline/blob/main/LICENSE-docs). You're free to reuse, adapt,

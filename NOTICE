@@ -2,7 +2,9 @@ slr-pipeline
 Copyright (c) 2026 Md Nayeem Hossain
 Copyright (c) 2026 Md Faizun Nur Islam (the desktop app)
 https://github.com/nayeem-hossain/slr-pipeline
-Code: MIT License. Documentation: CC BY 4.0.
+Code: GNU Affero General Public License version 3 (AGPL-3.0) from
+version 1.5.0 onward; versions up to 1.4.1 remain under the MIT License.
+Documentation: CC BY 4.0. Name and logo: see BRAND.md.
 
 Origin of the desktop app
 
@@ -27,6 +29,7 @@ The desktop app, by Md Faizun Nur Islam
     Small changes to the pipeline files, listed in CHANGELOG.md under 1.4.0
     and under the desktop app's earlier releases below it.
 
-Both parts are distributed under the MIT License (LICENSE.txt), which carries
-both copyright notices. The documentation is distributed under CC BY 4.0
-(LICENSE-docs).
+Both parts are distributed under the GNU Affero General Public License
+version 3 (LICENSE.txt) from version 1.5.0 onward, which carries both
+copyright notices; versions up to 1.4.1 remain under the MIT License. The
+documentation is distributed under CC BY 4.0 (LICENSE-docs).

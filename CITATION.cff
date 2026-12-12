@@ -8,9 +8,9 @@ authors:
     given-names: "Md Nayeem"
   - family-names: "Islam"
     given-names: "Md Faizun Nur"
-version: "1.4.1"
-date-released: "2026-12-11"
-license: "MIT"
+version: "1.5.0"
+date-released: "2026-12-12"
+license: "AGPL-3.0"
 repository-code: "https://github.com/nayeem-hossain/slr-pipeline"
 keywords:
   - systematic literature review

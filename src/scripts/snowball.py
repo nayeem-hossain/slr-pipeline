@@ -47,6 +47,7 @@ from rapidfuzz import fuzz
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from srp.io import atomic_write_csv
 from srp.env import load_dotenv
 from srp.normalize import normalize_doi, normalize_title
 from search import (Candidate, RateLimiter, USER_AGENT_TEMPLATE,
@@ -260,9 +261,9 @@ def main():
     seeds = pd.read_csv(args.seeds, encoding="utf-8")
     if seeds.empty:
         print("no seeds in --seeds file -- nothing to snowball from", file=sys.stderr)
-        pd.DataFrame(columns=["id", "source", "title", "authors", "year", "venue",
-                               "doi", "url", "abstract", "snowball_from"]) \
-            .to_csv(args.out, index=False, encoding="utf-8")
+        atomic_write_csv(pd.DataFrame(
+            columns=["id", "source", "title", "authors", "year", "venue",
+                     "doi", "url", "abstract", "snowball_from"]), args.out)
         return 0
 
     df = run_snowball(seeds, mailto, args.direction, args.max_per_seed)
@@ -271,7 +272,7 @@ def main():
     if df.empty:
         df = pd.DataFrame(columns=["id", "source", "title", "authors", "year", "venue",
                                     "doi", "url", "abstract", "snowball_from"])
-    df.to_csv(out_path, index=False, encoding="utf-8")
+    atomic_write_csv(df, out_path)
     print(f"wrote {len(df)} snowball candidate(s) to {out_path} -- run dedup.py / "
           f"screen.py on this file exactly like a database search's output before "
           f"treating any of it as included.")

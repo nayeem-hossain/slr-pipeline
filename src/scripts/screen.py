@@ -25,10 +25,16 @@ deliberately start over from blank.
 #   (endpoint URLs, pagination, parsing, rate-limit handling, plot geometry).
 # ===========================================================================
 import argparse
+import os as _os
 import sys
 from pathlib import Path
 
 import pandas as pd
+
+# make the src/ directory importable so `srp` resolves when run as a script
+sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+
+from srp.io import atomic_write_csv  # noqa: E402
 
 SCREENING_COLUMNS = [
     "id", "title", "year", "venue", "doi",
@@ -140,7 +146,7 @@ def main():
             print(f"--force: discarding {discarding} existing decision(s) in {out_path}")
 
     sheet, stats = merge_decisions(sheet, existing)
-    sheet.to_csv(out_path, index=False, encoding="utf-8")
+    atomic_write_csv(sheet, out_path)
 
     print(f"wrote {len(sheet)} rows to {out_path}")
     if existing is not None:

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from srp.io import atomic_write_csv
 from srp.normalize import record_key
 
 AI_REVIEWER = "ai-assisted"
@@ -206,5 +207,5 @@ def apply_decisions(screening_path, parsed, state, phase: int, stage: str = "ta"
                 doi=row.get("doi", ""),
             )
 
-    df.to_csv(screening_path, index=False, encoding="utf-8")
+    atomic_write_csv(df, screening_path)
     return result

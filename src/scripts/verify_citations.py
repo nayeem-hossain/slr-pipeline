@@ -42,6 +42,7 @@ import requests
 from rapidfuzz import fuzz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from srp.io import atomic_write_csv  # noqa: E402
 from srp.normalize import normalize_doi, strip_markup  # noqa: E402
 
 TITLE_MATCH_THRESHOLD = 85
@@ -188,7 +189,7 @@ def main():
     print(f"\n{n_pass} passed, {n_fail} failed, {n_skip} skipped, {len(results)} checked total")
 
     if args.out:
-        pd.DataFrame(results).to_csv(args.out, index=False, encoding="utf-8")
+        atomic_write_csv(pd.DataFrame(results), args.out)
         print(f"wrote results to {args.out}")
 
     # Exit codes are a contract with slr.py, which must be able to tell

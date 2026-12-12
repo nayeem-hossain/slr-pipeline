@@ -57,6 +57,7 @@ import requests
 # make the src/ directory importable so `srp` resolves when run as `python src/scripts/download.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from srp.io import atomic_write_csv
 from srp.env import load_dotenv
 
 POLITE_DELAY_SECS = 1.5
@@ -337,12 +338,12 @@ def main():
     log = pd.DataFrame(log_rows, columns=["id", "doi", "oa_status", "method", "saved_path"])
     log_path = Path(args.log)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    log.to_csv(log_path, index=False, encoding="utf-8")
+    atomic_write_csv(log, log_path)
 
     manual = pd.DataFrame(manual_rows, columns=["id", "doi", "title", "url", "tried", "reason"])
     report_path = Path(args.report)
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    manual.to_csv(report_path, index=False, encoding="utf-8")
+    atomic_write_csv(manual, report_path)
 
     print(f"{n_ok}/{len(log)} PDFs downloaded to {outdir}/; see {log_path} for the full log")
     print(f"{n_ok} downloaded, {len(manual_rows)} need manual retrieval -> {report_path}")

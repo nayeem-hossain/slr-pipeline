@@ -91,6 +91,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from srp.agreement import categorical_agreement
 from srp.appraisal import INSTRUMENTS, instrument_columns
+from srp.io import atomic_write_csv
 from srp.decisions import pick_progressed
 
 BASE_EXTRACTION_COLUMNS = [
@@ -280,7 +281,7 @@ def main():
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    sheet.to_csv(out_path, index=False, encoding="utf-8")
+    atomic_write_csv(sheet, out_path)
     print(f"{len(included)} rows marked include in '{used_col}'; wrote {len(sheet)} "
           f"extraction template rows to {out_path} -- assessment columns are blank "
           f"for a human reviewer to fill in")
@@ -296,7 +297,7 @@ def main():
         pilot_out = Path(args.pilot_out) if args.pilot_out else \
             out_path.with_name(out_path.stem + "_pilot" + out_path.suffix)
         pilot_out.parent.mkdir(parents=True, exist_ok=True)
-        pilot_sheet.to_csv(pilot_out, index=False, encoding="utf-8")
+        atomic_write_csv(pilot_sheet, pilot_out)
         print(f"wrote a {len(pilot_sheet)}-row pilot sheet (seed={args.pilot_seed}) to "
               f"{pilot_out} -- have a second reviewer extract it independently, then "
               f"run:\n  python extract.py --compare-a {out_path} --compare-b {pilot_out}"
